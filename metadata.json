@@ -1,0 +1,6 @@
+{
+  "name": "Apeix — Web Ajansı & Proje Vitrini",
+  "description": "Apeix (apeix.com.tr) için modern, Türkçe, dahili CMS yönetim panelli web ajansı portfolyo ve etkileşimli proje vitrini.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

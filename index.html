@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Apeix — Web Ajansı &amp; Proje Vitrini</title>
+    <meta
+      name="description"
+      content="Apeix (apeix.com.tr) için modern, Türkçe, dahili CMS yönetim panelli web ajansı portfolyo ve etkileşimli proje vitrini."
+    />
+    <meta property="og:title" content="Apeix — Web Ajansı &amp; Proje Vitrini" />
+    <meta
+      property="og:description"
+      content="Hızlı teslim edilen, ölçeklenebilir web platformları, pazaryerleri ve kurumsal dijital çözümler."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('apeix_theme');
+          if (saved === 'dark') {
+            document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased selection:bg-orange-500/20 selection:text-orange-700 dark:selection:text-orange-300">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
