@@ -2,9 +2,13 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Check,
+  Copy,
   Download,
   Eye,
   EyeOff,
+  KeyRound,
+  Link2,
   MessageCircle,
   Pencil,
   Plus,
@@ -14,6 +18,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { updateAdminCredentials, type AdminSessionPayload } from '../../services/adminAuth';
 import {
   DEMO_TYPE_OPTIONS,
   QUOTE_STATUSES,
@@ -896,12 +901,80 @@ export const QuotesCrmTab: React.FC<{
 ────────────────────────────────────────────────────────── */
 export const SettingsTab: React.FC<{
   state: CmsState;
+  authSession: AdminSessionPayload;
+  onAuthUpdated: (next: AdminSessionPayload) => void;
   onUpdate: (updater: (prev: CmsState) => CmsState) => void;
   onReplaceState: (next: CmsState) => void;
   onRequestReset: () => void;
   onToast: (type: 'success' | 'error' | 'info', text: string) => void;
-}> = ({ state, onUpdate, onReplaceState, onRequestReset, onToast }) => {
+}> = ({ state, authSession, onAuthUpdated, onUpdate, onReplaceState, onRequestReset, onToast }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newUsername, setNewUsername] = useState(authSession.username);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [newSecretPath, setNewSecretPath] = useState(authSession.secretPath);
+  const [savingAuth, setSavingAuth] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const privateEntryUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/#${authSession.secretPath}`
+      : `/${authSession.secretPath}`;
+
+  const handleCopyPrivateLink = () => {
+    navigator.clipboard?.writeText(privateEntryUrl).catch(() => {});
+    setCopiedLink(true);
+    onToast('success', 'Gizli giriş bağlantısı kopyalandı.');
+    window.setTimeout(() => setCopiedLink(false), 2000);
+  };
+
+  const handleSaveSecurity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentPassword) {
+      onToast('error', 'Değişiklikleri kaydetmek için mevcut şifrenizi girin.');
+      return;
+    }
+    if (newPassword && newPassword.length < 8) {
+      onToast('error', 'Yeni şifre en az 8 karakter olmalıdır.');
+      return;
+    }
+    if (newPassword && newPassword !== confirmPassword) {
+      onToast('error', 'Yeni şifreler birbiriyle eşleşmiyor.');
+      return;
+    }
+
+    setSavingAuth(true);
+    try {
+      const updated = await updateAdminCredentials(authSession.token, {
+        currentPassword,
+        newUsername:
+          !authSession.envControlled && newUsername.trim() !== authSession.username
+            ? newUsername.trim()
+            : undefined,
+        newPassword: !authSession.envControlled && newPassword ? newPassword : undefined,
+        newSecretPath:
+          !authSession.secretPathEnvControlled && newSecretPath.trim() !== authSession.secretPath
+            ? newSecretPath.trim()
+            : undefined,
+      });
+      onAuthUpdated({
+        ...authSession,
+        ...updated,
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      onToast('success', 'Güvenlik ve oturum bilgileri güncellendi.');
+    } catch (err) {
+      onToast(
+        'error',
+        err instanceof Error ? err.message : 'Bilgiler güncellenirken hata oluştu.'
+      );
+    } finally {
+      setSavingAuth(false);
+    }
+  };
 
   const handleExport = () => {
     const json = exportCmsJson(state);
@@ -1101,46 +1174,142 @@ export const SettingsTab: React.FC<{
         </div>
       </div>
 
-      {/* Security & Backup */}
+      {/* Private Entry Link & Credentials */}
+      <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="font-display text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-orange-500" />
+              <span>Gizli Panel Bağlantısı &amp; Oturum Bilgileri</span>
+            </h3>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Yönetim paneli ana sayfada gizlidir; yalnızca aşağıdaki özel link ile erişilebilir.
+            </p>
+          </div>
+        </div>
+
+        {/* Copyable Private Link Box */}
+        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Link2 className="w-4 h-4 text-orange-500 shrink-0" />
+            <span className="font-mono text-xs text-slate-800 dark:text-slate-200 truncate">
+              {privateEntryUrl}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleCopyPrivateLink}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-orange-500 text-white text-xs font-semibold hover:bg-orange-500 dark:hover:bg-orange-600 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>{copiedLink ? 'Kopyalandı' : 'Linki Kopyala'}</span>
+          </button>
+        </div>
+
+        <form onSubmit={handleSaveSecurity} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className={labelCls}>Gizli Link Anahtarı</label>
+              <input
+                type="text"
+                disabled={authSession.secretPathEnvControlled}
+                className={`${inputCls} font-mono text-xs disabled:opacity-60`}
+                value={newSecretPath}
+                onChange={(e) => setNewSecretPath(e.target.value)}
+                placeholder="ozel-panel-9482"
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Kullanıcı Adı / E-posta</label>
+              <input
+                type="text"
+                disabled={authSession.envControlled}
+                className={`${inputCls} disabled:opacity-60`}
+                value={newUsername}
+                onChange={(e) => setNewUsername(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Yeni Şifre (isteğe bağlı)</label>
+              <input
+                type="password"
+                disabled={authSession.envControlled}
+                autoComplete="new-password"
+                className={`${inputCls} disabled:opacity-60`}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="En az 8 karakter"
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Yeni Şifre Tekrar</label>
+              <input
+                type="password"
+                disabled={authSession.envControlled}
+                autoComplete="new-password"
+                className={`${inputCls} disabled:opacity-60`}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Şifreyi tekrar girin"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+            <div>
+              <label className={labelCls}>Mevcut Şifreniz (Onay için gerekli)</label>
+              <input
+                type="password"
+                autoComplete="current-password"
+                className={inputCls}
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="••••••••"
+              />
+            </div>
+            <div className="flex sm:justify-end">
+              <button
+                type="submit"
+                disabled={savingAuth}
+                className="w-full sm:w-auto px-5 py-2.5 rounded-lg bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer"
+              >
+                {savingAuth ? 'Kaydediliyor...' : 'Giriş Bilgilerini Güncelle'}
+              </button>
+            </div>
+          </div>
+
+          {(authSession.envControlled || authSession.secretPathEnvControlled) && (
+            <p className="text-[11px] text-amber-600 dark:text-amber-400">
+              Not: Sunucu ortam değişkenleri ile tanımlanan alanlar güvenlik gereği yalnızca sunucu Secrets panelinden değiştirilebilir.
+            </p>
+          )}
+        </form>
+      </div>
+
+      {/* System & Backup */}
       <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
         <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
-          Sistem, Güvenlik &amp; Yedekleme
+          Sistem &amp; Yedekleme
         </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className={labelCls}>Yönetici PIN Kodu</label>
-            <input
-              type="text"
-              className={`${inputCls} font-mono`}
-              value={state.settings.adminPin}
-              onChange={(e) =>
-                onUpdate((p) => ({
-                  ...p,
-                  settings: { ...p.settings, adminPin: e.target.value || '1234' },
-                }))
-              }
-            />
-          </div>
-          <div>
-            <label className={labelCls}>Slider Geçiş Süresi (ms)</label>
-            <input
-              type="number"
-              min={2000}
-              max={15000}
-              step={500}
-              className={`${inputCls} tabular-nums`}
-              value={state.settings.sliderIntervalMs}
-              onChange={(e) =>
-                onUpdate((p) => ({
-                  ...p,
-                  settings: {
-                    ...p.settings,
-                    sliderIntervalMs: Number(e.target.value) || 4500,
-                  },
-                }))
-              }
-            />
-          </div>
+        <div className="max-w-xs">
+          <label className={labelCls}>Slider Geçiş Süresi (ms)</label>
+          <input
+            type="number"
+            min={2000}
+            max={15000}
+            step={500}
+            className={`${inputCls} tabular-nums`}
+            value={state.settings.sliderIntervalMs}
+            onChange={(e) =>
+              onUpdate((p) => ({
+                ...p,
+                settings: {
+                  ...p.settings,
+                  sliderIntervalMs: Number(e.target.value) || 4500,
+                },
+              }))
+            }
+          />
         </div>
 
         <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap gap-2.5">

@@ -176,10 +176,10 @@ export const OverviewTab: React.FC<{
           className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-orange-400 text-left transition-colors cursor-pointer"
         >
           <div className="font-display text-sm font-bold text-slate-900 dark:text-white">
-            JSON Yedekleme &amp; PIN
+            Gizli Link, Oturum &amp; Yedekleme
           </div>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Tüm site verisini JSON olarak dışa/içe aktarın veya yönetici PIN kodunu değiştirin.
+            Özel giriş bağlantınızı, oturum bilgilerinizi veya JSON yedeklerinizi yönetin.
           </p>
         </button>
       </div>
@@ -230,14 +230,6 @@ export const BrandHeaderTab: React.FC<{
               className={inputCls}
               value={brand.tld}
               onChange={(e) => updateBrand({ tld: e.target.value })}
-            />
-          </div>
-          <div>
-            <label className={labelCls}>Yönetim Paneli Buton Yazısı</label>
-            <input
-              className={inputCls}
-              value={brand.adminButtonLabel}
-              onChange={(e) => updateBrand({ adminButtonLabel: e.target.value })}
             />
           </div>
           <div>

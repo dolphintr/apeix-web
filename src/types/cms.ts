@@ -19,7 +19,6 @@ export interface BrandConfig {
   name: string;
   tld: string;
   tagline: string;
-  adminButtonLabel: string;
   ctaLabel: string;
   ctaHref: string;
   navItems: NavItem[];
@@ -130,7 +129,6 @@ export interface FooterConfig {
   summary: string;
   copyright: string;
   quickLinksTitle: string;
-  adminLinkLabel: string;
 }
 
 export interface QuoteRequest {
@@ -161,7 +159,6 @@ export interface SectionHeaders {
 }
 
 export interface CmsSettings {
-  adminPin: string;
   sliderIntervalMs: number;
 }
 

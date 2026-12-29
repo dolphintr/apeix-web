@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   LayoutTemplate,
   Layers,
+  LogOut,
   Menu,
   Moon,
   Palette,
@@ -14,6 +15,7 @@ import {
   Sun,
   X,
 } from 'lucide-react';
+import type { AdminSessionPayload } from '../../services/adminAuth';
 import type { CmsState } from '../../types/cms';
 import {
   BrandHeaderTab,
@@ -31,12 +33,15 @@ import {
 
 interface AdminPanelProps {
   state: CmsState;
+  authSession: AdminSessionPayload;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
+  onAuthUpdated: (next: AdminSessionPayload) => void;
   onUpdate: (updater: (prev: CmsState) => CmsState) => void;
   onReplaceState: (next: CmsState) => void;
   onRequestReset: () => void;
   onClose: () => void;
+  onLogout: () => void;
   onToast: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -53,12 +58,15 @@ const NAV_ITEMS: { id: AdminSection; label: string; icon: React.ReactNode }[] = 
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({
   state,
+  authSession,
   theme,
   onToggleTheme,
+  onAuthUpdated,
   onUpdate,
   onReplaceState,
   onRequestReset,
   onClose,
+  onLogout,
   onToast,
 }) => {
   const [section, setSection] = useState<AdminSection>('overview');
@@ -120,7 +128,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         })}
       </nav>
 
-      <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+      <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+        <div className="px-1 text-xs text-slate-500 dark:text-slate-400 truncate">
+          Oturum: <span className="font-semibold text-slate-800 dark:text-slate-200">{authSession.username}</span>
+        </div>
         <button
           type="button"
           onClick={onClose}
@@ -129,9 +140,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <ExternalLink className="w-3.5 h-3.5" />
           <span>Siteye Dön &amp; Önizle</span>
         </button>
-        <p className="text-[11px] text-center text-slate-400">
-          Tüm değişiklikler otomatik kaydedilir
-        </p>
+        <button
+          type="button"
+          onClick={onLogout}
+          className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:border-red-300 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          <span>Oturumu Kapat</span>
+        </button>
       </div>
     </div>
   );
@@ -235,6 +251,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             {section === 'settings' && (
               <SettingsTab
                 state={state}
+                authSession={authSession}
+                onAuthUpdated={onAuthUpdated}
                 onUpdate={onUpdate}
                 onReplaceState={onReplaceState}
                 onRequestReset={onRequestReset}

@@ -1,21 +1,17 @@
 import React, { useState } from 'react';
-import { Lock, Menu, Moon, Sun, X } from 'lucide-react';
+import { Menu, Moon, Sun, X } from 'lucide-react';
 import type { BrandConfig } from '../types/cms';
 
 interface HeaderProps {
   brand: BrandConfig;
   theme: 'light' | 'dark';
-  unreadQuotesCount: number;
   onToggleTheme: () => void;
-  onOpenAdmin: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   brand,
   theme,
-  unreadQuotesCount,
   onToggleTheme,
-  onOpenAdmin,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -59,20 +55,6 @@ export const Header: React.FC<HeaderProps> = ({
             {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
 
-          <button
-            type="button"
-            onClick={onOpenAdmin}
-            className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Lock className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-            <span>{brand.adminButtonLabel}</span>
-            {unreadQuotesCount > 0 && (
-              <span className="ml-0.5 tabular-nums text-[11px] font-bold text-orange-600 dark:text-orange-400">
-                ({unreadQuotesCount})
-              </span>
-            )}
-          </button>
-
           <a
             href={brand.ctaHref}
             className="hidden sm:inline-flex items-center justify-center h-9 px-4 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
@@ -106,21 +88,7 @@ export const Header: React.FC<HeaderProps> = ({
               </a>
             ))}
           </nav>
-          <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setMobileOpen(false);
-                onOpenAdmin();
-              }}
-              className="w-full h-11 inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-800 dark:text-slate-100"
-            >
-              <Lock className="w-4 h-4" />
-              <span>
-                {brand.adminButtonLabel}
-                {unreadQuotesCount > 0 ? ` (${unreadQuotesCount})` : ''}
-              </span>
-            </button>
+          <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
             <a
               href={brand.ctaHref}
               onClick={() => setMobileOpen(false)}

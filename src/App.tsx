@@ -6,9 +6,15 @@ import { HeroSection } from './components/HeroSection';
 import { ProjectShowcase } from './components/ProjectShowcase';
 import { ServicesProcess } from './components/ServicesProcess';
 import { ConfirmDialog, ToastStack, type ToastMessage } from './components/Toast';
+import { AdminLoginView } from './components/admin/AdminLoginView';
 import { AdminPanel } from './components/admin/AdminPanel';
-import { PinModal } from './components/admin/PinModal';
 import { DemoModal } from './components/demos/DemoModal';
+import {
+  checkAdminEntry,
+  extractCandidateSlug,
+  logoutAdmin,
+  type AdminSessionPayload,
+} from './services/adminAuth';
 import {
   createQuoteRecord,
   incrementDemoAnalytics,
@@ -20,13 +26,18 @@ import {
 } from './services/cmsRepository';
 import type { CmsState, DemoType } from './types/cms';
 
+interface ActiveAdminRoute {
+  slug: string;
+  configured: boolean;
+  envControlled: boolean;
+}
+
 export default function App() {
   const [cmsState, setCmsState] = useState<CmsState>(() => loadCmsState());
   const [theme, setTheme] = useState<'light' | 'dark'>(() => loadTheme());
   const [activeDemo, setActiveDemo] = useState<{ type: DemoType; title?: string } | null>(null);
-  const [pinModalOpen, setPinModalOpen] = useState(false);
-  const [adminOpen, setAdminOpen] = useState(false);
-  const [adminAuthenticated, setAdminAuthenticated] = useState(false);
+  const [adminRoute, setAdminRoute] = useState<ActiveAdminRoute | null>(null);
+  const [authSession, setAuthSession] = useState<AdminSessionPayload | null>(null);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -47,6 +58,44 @@ export default function App() {
     saveTheme(theme);
   }, [theme]);
 
+  // Secret link detection (checks both pathname and hash against server)
+  useEffect(() => {
+    let cancelled = false;
+
+    const evaluateRoute = async () => {
+      const candidate = extractCandidateSlug();
+      if (!candidate) {
+        if (!cancelled) setAdminRoute(null);
+        return;
+      }
+      try {
+        const res = await checkAdminEntry(candidate);
+        if (!cancelled) {
+          if (res.matched) {
+            setAdminRoute({
+              slug: candidate,
+              configured: Boolean(res.configured),
+              envControlled: Boolean(res.envControlled),
+            });
+          } else {
+            setAdminRoute(null);
+          }
+        }
+      } catch {
+        if (!cancelled) setAdminRoute(null);
+      }
+    };
+
+    void evaluateRoute();
+    window.addEventListener('hashchange', evaluateRoute);
+    window.addEventListener('popstate', evaluateRoute);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('hashchange', evaluateRoute);
+      window.removeEventListener('popstate', evaluateRoute);
+    };
+  }, []);
+
   // Persist CMS state changes safely to localStorage
   const applyCmsUpdate = useCallback(
     (updater: (prev: CmsState) => CmsState) => {
@@ -63,13 +112,10 @@ export default function App() {
     [pushToast]
   );
 
-  const handleReplaceState = useCallback(
-    (next: CmsState) => {
-      setCmsState(next);
-      saveCmsState(next);
-    },
-    []
-  );
+  const handleReplaceState = useCallback((next: CmsState) => {
+    setCmsState(next);
+    saveCmsState(next);
+  }, []);
 
   const handleToggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
@@ -81,19 +127,40 @@ export default function App() {
     applyCmsUpdate((prev) => incrementDemoAnalytics(prev, demoType));
   };
 
-  const handleOpenAdmin = () => {
-    if (adminAuthenticated) {
-      setAdminOpen(true);
-    } else {
-      setPinModalOpen(true);
-    }
+  const navigateHome = () => {
+    window.history.pushState(null, '', '/');
+    setAdminRoute(null);
   };
 
-  const handlePinSuccess = () => {
-    setAdminAuthenticated(true);
-    setPinModalOpen(false);
-    setAdminOpen(true);
-    pushToast('success', 'Yönetim paneline hoş geldiniz.');
+  const handleAuthenticated = (session: AdminSessionPayload) => {
+    setAuthSession(session);
+    // Keep URL synchronized if user changed the secret slug during setup
+    window.history.replaceState(null, '', `/#${session.secretPath}`);
+    setAdminRoute({
+      slug: session.secretPath,
+      configured: true,
+      envControlled: session.envControlled,
+    });
+    pushToast('success', `Hoş geldiniz, ${session.username}.`);
+  };
+
+  const handleAuthUpdated = (next: AdminSessionPayload) => {
+    setAuthSession(next);
+    window.history.replaceState(null, '', `/#${next.secretPath}`);
+    setAdminRoute({
+      slug: next.secretPath,
+      configured: true,
+      envControlled: next.envControlled,
+    });
+  };
+
+  const handleLogout = async () => {
+    if (authSession?.token) {
+      await logoutAdmin(authSession.token);
+    }
+    setAuthSession(null);
+    navigateHome();
+    pushToast('info', 'Yönetim paneli oturumu kapatıldı.');
   };
 
   const handleSubmitQuote = (payload: {
@@ -117,16 +184,67 @@ export default function App() {
     pushToast('info', 'Tüm site içerikleri varsayılan ayarlara sıfırlandı.');
   };
 
-  const unreadQuotesCount = cmsState.quotes.filter((q) => q.status === 'Yeni').length;
+  // Secret route active & not yet signed in -> show credential sign-in / first-run setup
+  if (adminRoute && !authSession) {
+    return (
+      <>
+        <AdminLoginView
+          brandName={cmsState.brand.name}
+          brandTld={cmsState.brand.tld}
+          slug={adminRoute.slug}
+          configured={adminRoute.configured}
+          envControlled={adminRoute.envControlled}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+          onAuthenticated={handleAuthenticated}
+          onBackToSite={navigateHome}
+        />
+        <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
 
+  // Secret route active & authenticated -> show full CMS Dashboard
+  if (adminRoute && authSession) {
+    return (
+      <>
+        <AdminPanel
+          state={cmsState}
+          authSession={authSession}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+          onAuthUpdated={handleAuthUpdated}
+          onUpdate={applyCmsUpdate}
+          onReplaceState={handleReplaceState}
+          onRequestReset={() => setResetConfirmOpen(true)}
+          onClose={navigateHome}
+          onLogout={handleLogout}
+          onToast={pushToast}
+        />
+
+        <ConfirmDialog
+          open={resetConfirmOpen}
+          title="Tüm Verileri Varsayılana Sıfırla"
+          description="Yaptığınız tüm içerik, slider, proje, hizmet değişiklikleri ve kaydedilen teklif talepleri silinerek fabrika ayarlarına dönülecektir. Bu işlem geri alınamaz."
+          confirmLabel="Evet, Sıfırla"
+          cancelLabel="Vazgeç"
+          danger
+          onConfirm={handleConfirmReset}
+          onCancel={() => setResetConfirmOpen(false)}
+        />
+
+        <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
+  // Public homepage — zero visible links, buttons, or hints to the admin panel
   return (
     <div className="min-h-screen flex flex-col bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-200">
       <Header
         brand={cmsState.brand}
         theme={theme}
-        unreadQuotesCount={unreadQuotesCount}
         onToggleTheme={handleToggleTheme}
-        onOpenAdmin={handleOpenAdmin}
       />
 
       <main className="flex-1">
@@ -162,51 +280,14 @@ export default function App() {
         brand={cmsState.brand}
         contact={cmsState.contact}
         footer={cmsState.footer}
-        onOpenAdmin={handleOpenAdmin}
       />
 
-      {/* Interactive Live Demo Modal */}
       <DemoModal
         demoType={activeDemo?.type ?? null}
         title={activeDemo?.title}
         onClose={() => setActiveDemo(null)}
       />
 
-      {/* Admin PIN Login Modal */}
-      <PinModal
-        open={pinModalOpen}
-        expectedPin={cmsState.settings.adminPin}
-        onSuccess={handlePinSuccess}
-        onClose={() => setPinModalOpen(false)}
-      />
-
-      {/* Full-Featured Admin CMS Dashboard */}
-      {adminOpen && (
-        <AdminPanel
-          state={cmsState}
-          theme={theme}
-          onToggleTheme={handleToggleTheme}
-          onUpdate={applyCmsUpdate}
-          onReplaceState={handleReplaceState}
-          onRequestReset={() => setResetConfirmOpen(true)}
-          onClose={() => setAdminOpen(false)}
-          onToast={pushToast}
-        />
-      )}
-
-      {/* Reset Confirmation Dialog */}
-      <ConfirmDialog
-        open={resetConfirmOpen}
-        title="Tüm Verileri Varsayılana Sıfırla"
-        description="Yaptığınız tüm içerik, slider, proje, hizmet değişiklikleri ve kaydedilen teklif talepleri silinerek fabrika ayarlarına dönülecektir. Bu işlem geri alınamaz."
-        confirmLabel="Evet, Sıfırla"
-        cancelLabel="Vazgeç"
-        danger
-        onConfirm={handleConfirmReset}
-        onCancel={() => setResetConfirmOpen(false)}
-      />
-
-      {/* Toast Notifications */}
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
   );

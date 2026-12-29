@@ -15,7 +15,6 @@ export const DEFAULT_CMS_DATA: CmsState = {
     name: 'Apeix',
     tld: '.com.tr',
     tagline: 'Hızlı teslim edilen web platformları, pazaryerleri ve kurumsal dijital sistemler.',
-    adminButtonLabel: 'Yönetim Paneli',
     ctaLabel: 'Hemen Teklif Al',
     ctaHref: '#teklif',
     navItems: [
@@ -311,7 +310,6 @@ export const DEFAULT_CMS_DATA: CmsState = {
       'Apeix (apeix.com.tr), modern işletmeler için hızlı, sade ve tamamen yönetilebilir web platformları geliştiren bağımsız dijital ürün stüdyosudur.',
     copyright: '© 2026 Apeix (apeix.com.tr). Tüm hakları saklıdır.',
     quickLinksTitle: 'Hızlı Bağlantılar',
-    adminLinkLabel: 'Yönetim Paneli',
   },
   quotes: [
     {
@@ -354,7 +352,6 @@ export const DEFAULT_CMS_DATA: CmsState = {
     },
   },
   settings: {
-    adminPin: '1234',
     sliderIntervalMs: 4500,
   },
 };
