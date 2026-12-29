@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import express, { type Request, type Response } from 'express';
-import { createServer as createViteServer } from 'vite';
 
 dotenv.config();
 
@@ -481,9 +480,18 @@ async function startServer() {
     return res.json({ ok: true });
   });
 
+  // Ensure unknown API routes return JSON 404 instead of index.html
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API uç noktası bulunamadı.' });
+  });
+
   // Mount Vite in dev or serve static dist in production
+  const distDir = path.resolve(process.cwd(), 'dist');
+  const distIndex = path.join(distDir, 'index.html');
   const isProd = process.env.NODE_ENV === 'production';
+
   if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
@@ -493,15 +501,31 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      if (fs.existsSync(distIndex)) {
+        res.sendFile(distIndex);
+      } else {
+        res.status(500).send('Derlenmiş frontend (dist/index.html) bulunamadı. Önce npm run build çalıştırın.');
+      }
     });
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Apeix sunucusu http://localhost:${PORT} adresinde çalışıyor.`);
+    const secretSource = isSecretPathEnvControlled()
+      ? 'env (ADMIN_SECRET_PATH)'
+      : readStoredAuth()
+      ? 'kaydedilmiş özel link'
+      : 'varsayılan (apeix-gizli-giris)';
+    const authSource = getEnvCredentials()
+      ? 'env (ADMIN_USERNAME/ADMIN_PASSWORD)'
+      : readStoredAuth()
+      ? 'kaydedilmiş yönetici hesabı'
+      : 'ilk kurulum bekleniyor';
+    console.log(
+      `Apeix sunucusu http://0.0.0.0:${PORT} adresinde çalışıyor (${isProd ? 'production' : 'development'}).`
+    );
+    console.log(`Yönetim link kaynağı: ${secretSource} | Kimlik doğrulama: ${authSource}`);
   });
 }
 

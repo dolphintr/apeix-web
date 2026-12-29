@@ -46,7 +46,8 @@ export async function checkAdminEntry(slug: string): Promise<AdminEntryStatus> {
     method: 'GET',
     headers: { Accept: 'application/json' },
   });
-  if (!res.ok) {
+  const ct = res.headers.get('content-type') || '';
+  if (!res.ok || !ct.includes('application/json')) {
     return { matched: false };
   }
   return (await res.json()) as AdminEntryStatus;
