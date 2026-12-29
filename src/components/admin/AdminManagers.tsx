@@ -13,6 +13,7 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  Save,
   Search,
   Trash2,
   Upload,
@@ -904,10 +905,11 @@ export const SettingsTab: React.FC<{
   authSession: AdminSessionPayload;
   onAuthUpdated: (next: AdminSessionPayload) => void;
   onUpdate: (updater: (prev: CmsState) => CmsState) => void;
+  onSaveNow: () => void;
   onReplaceState: (next: CmsState) => void;
   onRequestReset: () => void;
   onToast: (type: 'success' | 'error' | 'info', text: string) => void;
-}> = ({ state, authSession, onAuthUpdated, onUpdate, onReplaceState, onRequestReset, onToast }) => {
+}> = ({ state, authSession, onAuthUpdated, onUpdate, onSaveNow, onReplaceState, onRequestReset, onToast }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newUsername, setNewUsername] = useState(authSession.username);
@@ -1007,15 +1009,31 @@ export const SettingsTab: React.FC<{
 
   return (
     <div className="space-y-6">
+      {/* Top Save Bar */}
+      <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <p className="text-xs text-slate-600 dark:text-slate-300">
+          İletişim, form ve footer alanlarını doğrudan düzenleyebilirsiniz; değişiklikler otomatik kaydedilir ve ana sayfaya anında yansır.
+        </p>
+        <button
+          type="button"
+          onClick={onSaveNow}
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Save className="w-3.5 h-3.5" />
+          <span>Değişiklikleri Kaydet</span>
+        </button>
+      </div>
+
       {/* Contact */}
       <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
         <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
           İletişim Bilgileri
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
+          <div className="sm:col-span-2">
             <label className={labelCls}>Bölüm Başlığı</label>
             <input
+              type="text"
               className={inputCls}
               value={state.contact.sectionTitle}
               onChange={(e) =>
@@ -1026,9 +1044,24 @@ export const SettingsTab: React.FC<{
               }
             />
           </div>
+          <div className="sm:col-span-2">
+            <label className={labelCls}>Bölüm Alt Açıklaması</label>
+            <textarea
+              rows={2}
+              className={inputCls}
+              value={state.contact.sectionSubtitle}
+              onChange={(e) =>
+                onUpdate((p) => ({
+                  ...p,
+                  contact: { ...p.contact, sectionSubtitle: e.target.value },
+                }))
+              }
+            />
+          </div>
           <div>
             <label className={labelCls}>WhatsApp Görünen Numara</label>
             <input
+              type="text"
               className={inputCls}
               value={state.contact.whatsappDisplay}
               onChange={(e) =>
@@ -1042,6 +1075,7 @@ export const SettingsTab: React.FC<{
           <div>
             <label className={labelCls}>WhatsApp Yönlendirme (Sadece Rakam, 90...)</label>
             <input
+              type="text"
               className={`${inputCls} font-mono`}
               value={state.contact.whatsappNumber}
               onChange={(e) =>
@@ -1055,6 +1089,7 @@ export const SettingsTab: React.FC<{
           <div>
             <label className={labelCls}>E-Posta</label>
             <input
+              type="email"
               className={inputCls}
               value={state.contact.email}
               onChange={(e) =>
@@ -1068,6 +1103,7 @@ export const SettingsTab: React.FC<{
           <div>
             <label className={labelCls}>Konum</label>
             <input
+              type="text"
               className={inputCls}
               value={state.contact.location}
               onChange={(e) =>
@@ -1078,9 +1114,10 @@ export const SettingsTab: React.FC<{
               }
             />
           </div>
-          <div>
+          <div className="sm:col-span-2">
             <label className={labelCls}>Çalışma Saatleri</label>
             <input
+              type="text"
               className={inputCls}
               value={state.contact.workingHours}
               onChange={(e) =>
@@ -1103,6 +1140,7 @@ export const SettingsTab: React.FC<{
           <div>
             <label className={labelCls}>Form Başlığı</label>
             <input
+              type="text"
               className={inputCls}
               value={state.form.title}
               onChange={(e) =>
@@ -1113,6 +1151,7 @@ export const SettingsTab: React.FC<{
           <div>
             <label className={labelCls}>Gönder Butonu Yazısı</label>
             <input
+              type="text"
               className={inputCls}
               value={state.form.submitLabel}
               onChange={(e) =>
@@ -1120,9 +1159,109 @@ export const SettingsTab: React.FC<{
               }
             />
           </div>
+          <div className="sm:col-span-2">
+            <label className={labelCls}>Form Alt Açıklaması</label>
+            <input
+              type="text"
+              className={inputCls}
+              value={state.form.subtitle}
+              onChange={(e) =>
+                onUpdate((p) => ({ ...p, form: { ...p.form, subtitle: e.target.value } }))
+              }
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Ad Soyad Etiketi</label>
+            <input
+              type="text"
+              className={inputCls}
+              value={state.form.nameLabel}
+              onChange={(e) =>
+                onUpdate((p) => ({ ...p, form: { ...p.form, nameLabel: e.target.value } }))
+              }
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Ad Soyad Yer Tutucu</label>
+            <input
+              type="text"
+              className={inputCls}
+              value={state.form.namePlaceholder}
+              onChange={(e) =>
+                onUpdate((p) => ({ ...p, form: { ...p.form, namePlaceholder: e.target.value } }))
+              }
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Telefon Etiketi</label>
+            <input
+              type="text"
+              className={inputCls}
+              value={state.form.phoneLabel}
+              onChange={(e) =>
+                onUpdate((p) => ({ ...p, form: { ...p.form, phoneLabel: e.target.value } }))
+              }
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Telefon Yer Tutucu</label>
+            <input
+              type="text"
+              className={inputCls}
+              value={state.form.phonePlaceholder}
+              onChange={(e) =>
+                onUpdate((p) => ({ ...p, form: { ...p.form, phonePlaceholder: e.target.value } }))
+              }
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Proje Türü Etiketi</label>
+            <input
+              type="text"
+              className={inputCls}
+              value={state.form.projectTypeLabel}
+              onChange={(e) =>
+                onUpdate((p) => ({ ...p, form: { ...p.form, projectTypeLabel: e.target.value } }))
+              }
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Proje Türü Yer Tutucu</label>
+            <input
+              type="text"
+              className={inputCls}
+              value={state.form.projectTypePlaceholder}
+              onChange={(e) =>
+                onUpdate((p) => ({ ...p, form: { ...p.form, projectTypePlaceholder: e.target.value } }))
+              }
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Notlar Etiketi</label>
+            <input
+              type="text"
+              className={inputCls}
+              value={state.form.notesLabel}
+              onChange={(e) =>
+                onUpdate((p) => ({ ...p, form: { ...p.form, notesLabel: e.target.value } }))
+              }
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Notlar Yer Tutucu</label>
+            <input
+              type="text"
+              className={inputCls}
+              value={state.form.notesPlaceholder}
+              onChange={(e) =>
+                onUpdate((p) => ({ ...p, form: { ...p.form, notesPlaceholder: e.target.value } }))
+              }
+            />
+          </div>
           <div>
             <label className={labelCls}>Başarı Mesajı Başlığı</label>
             <input
+              type="text"
               className={inputCls}
               value={state.form.successTitle}
               onChange={(e) =>
@@ -1133,6 +1272,7 @@ export const SettingsTab: React.FC<{
           <div>
             <label className={labelCls}>Başarı Mesajı Açıklaması</label>
             <input
+              type="text"
               className={inputCls}
               value={state.form.successMessage}
               onChange={(e) =>
@@ -1162,15 +1302,29 @@ export const SettingsTab: React.FC<{
             }
           />
         </div>
-        <div>
-          <label className={labelCls}>Telif Hakkı (Copyright)</label>
-          <input
-            className={inputCls}
-            value={state.footer.copyright}
-            onChange={(e) =>
-              onUpdate((p) => ({ ...p, footer: { ...p.footer, copyright: e.target.value } }))
-            }
-          />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className={labelCls}>Hızlı Bağlantılar Başlığı</label>
+            <input
+              type="text"
+              className={inputCls}
+              value={state.footer.quickLinksTitle}
+              onChange={(e) =>
+                onUpdate((p) => ({ ...p, footer: { ...p.footer, quickLinksTitle: e.target.value } }))
+              }
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Telif Hakkı (Copyright)</label>
+            <input
+              type="text"
+              className={inputCls}
+              value={state.footer.copyright}
+              onChange={(e) =>
+                onUpdate((p) => ({ ...p, footer: { ...p.footer, copyright: e.target.value } }))
+              }
+            />
+          </div>
         </div>
       </div>
 
@@ -1255,33 +1409,41 @@ export const SettingsTab: React.FC<{
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-            <div>
-              <label className={labelCls}>Mevcut Şifreniz (Onay için gerekli)</label>
-              <input
-                type="password"
-                autoComplete="current-password"
-                className={inputCls}
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                placeholder="••••••••"
-              />
-            </div>
-            <div className="flex sm:justify-end">
-              <button
-                type="submit"
-                disabled={savingAuth}
-                className="w-full sm:w-auto px-5 py-2.5 rounded-lg bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer"
-              >
-                {savingAuth ? 'Kaydediliyor...' : 'Giriş Bilgilerini Güncelle'}
-              </button>
-            </div>
-          </div>
-
-          {(authSession.envControlled || authSession.secretPathEnvControlled) && (
-            <p className="text-[11px] text-amber-600 dark:text-amber-400">
-              Not: Sunucu ortam değişkenleri ile tanımlanan alanlar güvenlik gereği yalnızca sunucu Secrets panelinden değiştirilebilir.
+          {authSession.envControlled && authSession.secretPathEnvControlled ? (
+            <p className="text-xs font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-lg px-3.5 py-2.5">
+              Gizli link, kullanıcı adı ve şifre sunucu ortam değişkenleri (<strong>Settings → Secrets</strong> / Coolify <strong>Environment Variables</strong>) ile yönetildiği için bu kart salt okunurdur. Değişiklikleri oradan yapıp yeniden başlatabilirsiniz.
             </p>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                <div>
+                  <label className={labelCls}>Mevcut Şifreniz (Onay için gerekli)</label>
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    className={inputCls}
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="••••••••"
+                  />
+                </div>
+                <div className="flex sm:justify-end">
+                  <button
+                    type="submit"
+                    disabled={savingAuth}
+                    className="w-full sm:w-auto px-5 py-2.5 rounded-lg bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    {savingAuth ? 'Kaydediliyor...' : 'Giriş Bilgilerini Güncelle'}
+                  </button>
+                </div>
+              </div>
+
+              {(authSession.envControlled || authSession.secretPathEnvControlled) && (
+                <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                  Not: Sunucu ortam değişkenleri ile tanımlanan alanlar güvenlik gereği yalnızca sunucu Secrets panelinden değiştirilebilir.
+                </p>
+              )}
+            </>
           )}
         </form>
       </div>

@@ -11,6 +11,7 @@ import {
   Menu,
   Moon,
   Palette,
+  Save,
   Settings,
   Sun,
   X,
@@ -38,6 +39,7 @@ interface AdminPanelProps {
   onToggleTheme: () => void;
   onAuthUpdated: (next: AdminSessionPayload) => void;
   onUpdate: (updater: (prev: CmsState) => CmsState) => void;
+  onSaveNow: () => void;
   onReplaceState: (next: CmsState) => void;
   onRequestReset: () => void;
   onClose: () => void;
@@ -63,6 +65,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onToggleTheme,
   onAuthUpdated,
   onUpdate,
+  onSaveNow,
   onReplaceState,
   onRequestReset,
   onClose,
@@ -205,6 +208,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </button>
             <button
               type="button"
+              onClick={onSaveNow}
+              className="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5 text-orange-500" />
+              <span className="hidden sm:inline">Kaydet</span>
+            </button>
+            <button
+              type="button"
               onClick={onClose}
               className="px-3.5 h-9 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
             >
@@ -254,6 +265,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 authSession={authSession}
                 onAuthUpdated={onAuthUpdated}
                 onUpdate={onUpdate}
+                onSaveNow={onSaveNow}
                 onReplaceState={onReplaceState}
                 onRequestReset={onRequestReset}
                 onToast={onToast}

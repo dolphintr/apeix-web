@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ContactSection } from './components/ContactSection';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
@@ -96,26 +96,50 @@ export default function App() {
     };
   }, []);
 
-  // Persist CMS state changes safely to localStorage
-  const applyCmsUpdate = useCallback(
-    (updater: (prev: CmsState) => CmsState) => {
-      setCmsState((prev) => {
-        const next = updater(prev);
-        const res = saveCmsState(next);
-        if (!res.ok && res.error) {
+  const storageErrorShownRef = useRef(false);
+  const isFirstPersistRef = useRef(true);
+
+  // Persist CMS state changes safely outside React state updaters (never reverts typed input!)
+  useEffect(() => {
+    if (isFirstPersistRef.current) {
+      isFirstPersistRef.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const res = saveCmsState(cmsState);
+      if (!res.ok && res.error) {
+        if (!storageErrorShownRef.current) {
+          storageErrorShownRef.current = true;
           pushToast('error', res.error);
-          return prev;
         }
-        return next;
-      });
-    },
-    [pushToast]
-  );
+      } else {
+        storageErrorShownRef.current = false;
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [cmsState, pushToast]);
+
+  const applyCmsUpdate = useCallback((updater: (prev: CmsState) => CmsState) => {
+    setCmsState((prev) => updater(prev));
+  }, []);
+
+  const handleSaveNow = useCallback(() => {
+    const res = saveCmsState(cmsState);
+    if (res.ok) {
+      storageErrorShownRef.current = false;
+      pushToast('success', 'Tüm değişiklikler kaydedildi.');
+    } else {
+      pushToast('error', res.error || 'Değişiklikler tarayıcıya kaydedilemedi.');
+    }
+  }, [cmsState, pushToast]);
 
   const handleReplaceState = useCallback((next: CmsState) => {
     setCmsState(next);
-    saveCmsState(next);
-  }, []);
+    const res = saveCmsState(next);
+    if (!res.ok && res.error) {
+      pushToast('error', res.error);
+    }
+  }, [pushToast]);
 
   const handleToggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
@@ -215,6 +239,7 @@ export default function App() {
           onToggleTheme={handleToggleTheme}
           onAuthUpdated={handleAuthUpdated}
           onUpdate={applyCmsUpdate}
+          onSaveNow={handleSaveNow}
           onReplaceState={handleReplaceState}
           onRequestReset={() => setResetConfirmOpen(true)}
           onClose={navigateHome}
