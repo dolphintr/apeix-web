@@ -16,19 +16,23 @@ import {
   createAdminDemo,
   createAdminDemoCategory,
   createAdminService,
+  createAdminWorkStep,
   deleteAdminDemo,
   deleteAdminDemoCategory,
   deleteAdminQuote,
   deleteAdminService,
+  deleteAdminWorkStep,
   fetchAdminDemoCategories,
   fetchAdminDemos,
   fetchAdminQuotes,
   fetchAdminServices,
+  fetchAdminWorkSteps,
   fetchMeWithApi,
   fetchMyQuotes,
   fetchPublicDemoCategories,
   fetchPublicDemos,
   fetchPublicServices,
+  fetchPublicWorkSteps,
   getStoredAuthUser,
   getStoredJwtToken,
   saveStoredAuth,
@@ -37,6 +41,7 @@ import {
   updateAdminDemoCategory,
   updateAdminQuoteStatus,
   updateAdminService,
+  updateAdminWorkStep,
   type ApiAuthResult,
   type ApiDemo,
   type ApiDemoCategory,
@@ -46,6 +51,8 @@ import {
   type ApiService,
   type ApiServicePayload,
   type ApiUser,
+  type ApiWorkStep,
+  type ApiWorkStepPayload,
 } from './services/apeixApi';
 import {
   applyThemeClass,
@@ -96,6 +103,9 @@ export default function App() {
   const [demosError, setDemosError] = useState<string | null>(null);
   const [prefilledQuoteService, setPrefilledQuoteService] = useState<string | null>(null);
 
+  // Live API: Public Work Steps
+  const [publicWorkSteps, setPublicWorkSteps] = useState<ApiWorkStep[]>([]);
+
   // Live API: JWT Auth
   const [jwtToken, setJwtToken] = useState<string | null>(() => getStoredJwtToken());
   const [authUser, setAuthUser] = useState<ApiUser | null>(() => getStoredAuthUser());
@@ -113,6 +123,10 @@ export default function App() {
   const [adminDemos, setAdminDemos] = useState<ApiDemo[]>([]);
   const [adminDemosLoading, setAdminDemosLoading] = useState(false);
   const [adminDemosError, setAdminDemosError] = useState<string | null>(null);
+
+  const [adminWorkSteps, setAdminWorkSteps] = useState<ApiWorkStep[]>([]);
+  const [adminWorkStepsLoading, setAdminWorkStepsLoading] = useState(false);
+  const [adminWorkStepsError, setAdminWorkStepsError] = useState<string | null>(null);
 
   const [adminQuotes, setAdminQuotes] = useState<ApiQuote[]>([]);
   const [adminQuotesLoading, setAdminQuotesLoading] = useState(false);
@@ -144,11 +158,13 @@ export default function App() {
       setAdminServices([]);
       setAdminDemoCategories([]);
       setAdminDemos([]);
+      setAdminWorkSteps([]);
       setAdminQuotes([]);
       setMyQuotes([]);
       setAdminServicesError(null);
       setAdminDemoCategoriesError(null);
       setAdminDemosError(null);
+      setAdminWorkStepsError(null);
       setAdminQuotesError(null);
       setMyQuotesError(null);
       if (notifyExpired) {
@@ -228,6 +244,20 @@ export default function App() {
   useEffect(() => {
     void loadPublicDemos();
   }, [loadPublicDemos]);
+
+  // Fetch public Çalışma Adımları (silently falls back to CMS processSteps if 404/empty)
+  const loadPublicWorkSteps = useCallback(async () => {
+    try {
+      const list = await fetchPublicWorkSteps();
+      setPublicWorkSteps(list);
+    } catch {
+      // Keep graceful fallback to existing CMS steps
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadPublicWorkSteps();
+  }, [loadPublicWorkSteps]);
 
   // Secret / panel entry link detection
   useEffect(() => {
@@ -423,6 +453,33 @@ export default function App() {
     [clearPanelSession]
   );
 
+  const loadAdminWorkSteps = useCallback(
+    async (token: string): Promise<'ok' | 'forbidden' | 'unauthorized' | 'error'> => {
+      setAdminWorkStepsLoading(true);
+      setAdminWorkStepsError(null);
+      try {
+        const list = await fetchAdminWorkSteps(token);
+        setAdminWorkSteps(list);
+        return 'ok';
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          clearPanelSession(true);
+          return 'unauthorized';
+        }
+        if (err instanceof ApiError && err.status === 403) {
+          return 'forbidden';
+        }
+        setAdminWorkStepsError(
+          err instanceof Error ? err.message : 'Çalışma adımları yüklenemedi.'
+        );
+        return 'error';
+      } finally {
+        setAdminWorkStepsLoading(false);
+      }
+    },
+    [clearPanelSession]
+  );
+
   // Hydrate panel data whenever authenticated & panel is open
   useEffect(() => {
     if (!panelSlug || !jwtToken || !authUser) return;
@@ -435,10 +492,11 @@ export default function App() {
         return;
       }
 
-      const [srvStatus, catStatus, demoStatus, quoteStatus] = await Promise.all([
+      const [srvStatus, catStatus, demoStatus, stepStatus, quoteStatus] = await Promise.all([
         loadAdminServices(jwtToken),
         loadAdminDemoCategories(jwtToken),
         loadAdminDemos(jwtToken),
+        loadAdminWorkSteps(jwtToken),
         loadAdminQuotes(jwtToken),
       ]);
 
@@ -447,6 +505,7 @@ export default function App() {
         srvStatus === 'unauthorized' ||
         catStatus === 'unauthorized' ||
         demoStatus === 'unauthorized' ||
+        stepStatus === 'unauthorized' ||
         quoteStatus === 'unauthorized'
       ) {
         return;
@@ -462,6 +521,7 @@ export default function App() {
         setAdminServicesError(null);
         setAdminDemoCategoriesError(null);
         setAdminDemosError(null);
+        setAdminWorkStepsError(null);
         setAdminQuotesError(null);
         await loadMyQuotes(jwtToken);
       } else {
@@ -480,6 +540,7 @@ export default function App() {
     loadAdminServices,
     loadAdminDemoCategories,
     loadAdminDemos,
+    loadAdminWorkSteps,
     loadAdminQuotes,
     loadMyQuotes,
   ]);
@@ -751,6 +812,56 @@ export default function App() {
     }
   };
 
+  // Admin Work Steps CRUD callbacks (Bearer JWT)
+  const handleCreateWorkStep = async (payload: ApiWorkStepPayload) => {
+    if (!jwtToken) return;
+    try {
+      await createAdminWorkStep(jwtToken, payload);
+      await Promise.all([loadAdminWorkSteps(jwtToken), loadPublicWorkSteps()]);
+      pushToast('success', 'Yeni çalışma adımı eklendi.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearPanelSession(true);
+      } else {
+        pushToast('error', err instanceof Error ? err.message : 'Çalışma adımı eklenemedi.');
+      }
+      throw err;
+    }
+  };
+
+  const handleUpdateWorkStep = async (id: number, payload: ApiWorkStepPayload) => {
+    if (!jwtToken) return;
+    try {
+      await updateAdminWorkStep(jwtToken, id, payload);
+      await Promise.all([loadAdminWorkSteps(jwtToken), loadPublicWorkSteps()]);
+      pushToast('success', 'Çalışma adımı güncellendi.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearPanelSession(true);
+      } else {
+        pushToast('error', err instanceof Error ? err.message : 'Çalışma adımı güncellenemedi.');
+      }
+      throw err;
+    }
+  };
+
+  const handleDeleteWorkStep = async (id: number) => {
+    if (!jwtToken) return;
+    try {
+      await deleteAdminWorkStep(jwtToken, id);
+      setAdminWorkSteps((prev) => prev.filter((s) => s.id !== id));
+      await loadPublicWorkSteps();
+      pushToast('info', 'Çalışma adımı silindi.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearPanelSession(true);
+      } else {
+        pushToast('error', err instanceof Error ? err.message : 'Çalışma adımı silinemedi.');
+      }
+      throw err;
+    }
+  };
+
   const handleRequestQuoteForDemo = useCallback((demoTitle: string) => {
     setPrefilledQuoteService(demoTitle);
     const el = document.getElementById('teklif');
@@ -837,6 +948,9 @@ export default function App() {
           apiDemoCategories={adminDemoCategories}
           adminDemoCategoriesLoading={adminDemoCategoriesLoading}
           adminDemoCategoriesError={adminDemoCategoriesError}
+          apiWorkSteps={adminWorkSteps}
+          adminWorkStepsLoading={adminWorkStepsLoading}
+          adminWorkStepsError={adminWorkStepsError}
           apiQuotes={adminQuotes}
           adminQuotesLoading={adminQuotesLoading}
           adminQuotesError={adminQuotesError}
@@ -863,6 +977,12 @@ export default function App() {
           onCreateDemo={handleCreateDemo}
           onUpdateDemo={handleUpdateDemo}
           onDeleteDemo={handleDeleteDemo}
+          onRefreshAdminWorkSteps={async () => {
+            await loadAdminWorkSteps(jwtToken);
+          }}
+          onCreateWorkStep={handleCreateWorkStep}
+          onUpdateWorkStep={handleUpdateWorkStep}
+          onDeleteWorkStep={handleDeleteWorkStep}
           onUnauthorized={() => clearPanelSession(true)}
           onRefreshAdminQuotes={async () => {
             await loadAdminQuotes(jwtToken);
@@ -938,6 +1058,7 @@ export default function App() {
             void loadPublicServices();
           }}
           processSteps={cmsState.processSteps}
+          apiWorkSteps={publicWorkSteps}
         />
 
         <ContactSection

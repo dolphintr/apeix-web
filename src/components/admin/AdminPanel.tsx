@@ -29,6 +29,8 @@ import type {
   ApiService,
   ApiServicePayload,
   ApiUser,
+  ApiWorkStep,
+  ApiWorkStepPayload,
 } from '../../services/apeixApi';
 import type { CmsState } from '../../types/cms';
 import { buildWhatsAppUrl, formatTurkishDate } from '../../utils/imageFallback';
@@ -61,6 +63,9 @@ interface AdminPanelProps {
   apiDemoCategories: ApiDemoCategory[];
   adminDemoCategoriesLoading: boolean;
   adminDemoCategoriesError: string | null;
+  apiWorkSteps: ApiWorkStep[];
+  adminWorkStepsLoading: boolean;
+  adminWorkStepsError: string | null;
   apiQuotes: ApiQuote[];
   adminQuotesLoading: boolean;
   adminQuotesError: string | null;
@@ -81,6 +86,10 @@ interface AdminPanelProps {
   onCreateDemo: (payload: ApiDemoPayload) => Promise<void>;
   onUpdateDemo: (id: number, payload: ApiDemoPayload) => Promise<void>;
   onDeleteDemo: (id: number) => Promise<void>;
+  onRefreshAdminWorkSteps: () => Promise<void>;
+  onCreateWorkStep: (payload: ApiWorkStepPayload) => Promise<void>;
+  onUpdateWorkStep: (id: number, payload: ApiWorkStepPayload) => Promise<void>;
+  onDeleteWorkStep: (id: number) => Promise<void>;
   onUnauthorized: () => void;
   onRefreshAdminQuotes: () => Promise<void>;
   onUpdateQuoteStatus: (id: number | string, status: string) => Promise<void>;
@@ -121,6 +130,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   apiDemoCategories,
   adminDemoCategoriesLoading,
   adminDemoCategoriesError,
+  apiWorkSteps,
+  adminWorkStepsLoading,
+  adminWorkStepsError,
   apiQuotes,
   adminQuotesLoading,
   adminQuotesError,
@@ -141,6 +153,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onCreateDemo,
   onUpdateDemo,
   onDeleteDemo,
+  onRefreshAdminWorkSteps,
+  onCreateWorkStep,
+  onUpdateWorkStep,
+  onDeleteWorkStep,
   onUnauthorized,
   onRefreshAdminQuotes,
   onUpdateQuoteStatus,
@@ -550,7 +566,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 )}
                 {section === 'services' && (
                   <ServicesProcessTab
-                    state={state}
                     apiServices={apiServices}
                     loading={adminServicesLoading}
                     error={adminServicesError}
@@ -558,7 +573,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     onCreateService={onCreateService}
                     onUpdateService={onUpdateService}
                     onDeleteService={onDeleteService}
-                    onUpdate={onUpdate}
+                    workSteps={apiWorkSteps}
+                    workStepsLoading={adminWorkStepsLoading}
+                    workStepsError={adminWorkStepsError}
+                    onRefreshWorkSteps={onRefreshAdminWorkSteps}
+                    onCreateWorkStep={onCreateWorkStep}
+                    onUpdateWorkStep={onUpdateWorkStep}
+                    onDeleteWorkStep={onDeleteWorkStep}
                     onToast={onToast}
                   />
                 )}

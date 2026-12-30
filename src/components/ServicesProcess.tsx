@@ -1,6 +1,6 @@
 import React from 'react';
 import { AlertCircle, Check, RefreshCw } from 'lucide-react';
-import { formatServicePrice, type ApiService } from '../services/apeixApi';
+import { formatServicePrice, type ApiService, type ApiWorkStep } from '../services/apeixApi';
 import type { ProcessStep, SectionHeaders, ServiceIconName } from '../types/cms';
 import { ServiceIcon } from './ServiceIcon';
 
@@ -11,6 +11,7 @@ interface ServicesProcessProps {
   servicesError: string | null;
   onRetryServices: () => void;
   processSteps: ProcessStep[];
+  apiWorkSteps?: ApiWorkStep[];
   afterServices?: React.ReactNode;
 }
 
@@ -63,9 +64,20 @@ export const ServicesProcess: React.FC<ServicesProcessProps> = ({
   servicesError,
   onRetryServices,
   processSteps,
+  apiWorkSteps = [],
   afterServices,
 }) => {
   const activeServices = apiServices.filter((s) => s.isActive !== false);
+  const activeApiSteps = apiWorkSteps.filter((s) => s.isActive !== false);
+  const displayedSteps =
+    activeApiSteps.length > 0
+      ? activeApiSteps.map((s) => ({
+          id: `api-step-${s.id}`,
+          stepNumber: s.stepNumber,
+          title: s.title,
+          description: s.description,
+        }))
+      : processSteps;
 
   return (
     <>
@@ -203,13 +215,13 @@ export const ServicesProcess: React.FC<ServicesProcessProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {processSteps.map((step) => (
+            {displayedSteps.map((step, idx) => (
               <div
                 key={step.id}
                 className="pt-6 border-t-2 border-slate-200 dark:border-slate-800 hover:border-orange-500 dark:hover:border-orange-500 transition-colors"
               >
                 <div className="font-mono tabular-nums text-2xl font-bold text-orange-500 mb-3">
-                  {step.stepNumber}
+                  {step.stepNumber || String(idx + 1).padStart(2, '0')}
                 </div>
                 <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
                   {step.title}

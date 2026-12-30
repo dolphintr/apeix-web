@@ -84,6 +84,25 @@ export interface ApiDemoPayload {
   isActive: boolean;
 }
 
+export interface ApiWorkStep {
+  id: number;
+  stepNumber: string;
+  title: string;
+  description: string;
+  order: number;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ApiWorkStepPayload {
+  stepNumber: string;
+  title: string;
+  description: string;
+  order: number;
+  isActive: boolean;
+}
+
 export interface ApiQuote {
   id: number | string;
   name: string;
@@ -219,6 +238,8 @@ function unwrapArray<T>(payload: unknown): T[] {
     if (Array.isArray(obj.quotes)) return obj.quotes as T[];
     if (Array.isArray(obj.demos)) return obj.demos as T[];
     if (Array.isArray(obj.categories)) return obj.categories as T[];
+    if (Array.isArray(obj.workSteps)) return obj.workSteps as T[];
+    if (Array.isArray(obj.steps)) return obj.steps as T[];
   }
   return [];
 }
@@ -760,6 +781,106 @@ export async function updateAdminDemo(
 export async function deleteAdminDemo(token: string, id: number): Promise<void> {
   await requestJson<unknown>(
     `/api/admin/demos/${encodeURIComponent(String(id))}`,
+    { method: 'DELETE' },
+    token
+  );
+}
+
+/* ── Work Steps Endpoints (Public & Admin JWT Bearer) ── */
+
+function normalizeWorkStep(raw: Record<string, unknown>, index: number): ApiWorkStep {
+  const rawOrder = raw.order ?? raw.sortOrder ?? raw.stepOrder;
+  const rawNum = raw.stepNumber ?? raw.number;
+  const parsedOrder =
+    rawOrder !== undefined && rawOrder !== null && Number.isFinite(Number(rawOrder))
+      ? Number(rawOrder)
+      : rawNum !== undefined && Number.isFinite(Number(String(rawNum).replace(/\D/g, '')))
+      ? Number(String(rawNum).replace(/\D/g, ''))
+      : index + 1;
+
+  const stepNumber =
+    typeof rawNum === 'string' && rawNum.trim()
+      ? rawNum.trim().padStart(2, '0')
+      : typeof rawNum === 'number' && Number.isFinite(rawNum)
+      ? String(rawNum).padStart(2, '0')
+      : String(parsedOrder).padStart(2, '0');
+
+  return {
+    id: Number(raw.id ?? index + 1),
+    stepNumber,
+    title: String(raw.title ?? ''),
+    description: String(raw.description ?? ''),
+    order: parsedOrder,
+    isActive: raw.isActive === undefined ? true : Boolean(raw.isActive),
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : undefined,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
+  };
+}
+
+function sortWorkSteps(list: ApiWorkStep[]): ApiWorkStep[] {
+  return [...list].sort((a, b) => a.order - b.order || a.stepNumber.localeCompare(b.stepNumber, 'tr'));
+}
+
+export async function fetchPublicWorkSteps(): Promise<ApiWorkStep[]> {
+  const res = await requestJson<unknown>('/api/work-steps', { method: 'GET' });
+  return sortWorkSteps(unwrapArray<Record<string, unknown>>(res).map(normalizeWorkStep));
+}
+
+export async function fetchAdminWorkSteps(token: string): Promise<ApiWorkStep[]> {
+  const res = await requestJson<unknown>('/api/admin/work-steps', { method: 'GET' }, token);
+  return sortWorkSteps(unwrapArray<Record<string, unknown>>(res).map(normalizeWorkStep));
+}
+
+export async function createAdminWorkStep(
+  token: string,
+  payload: ApiWorkStepPayload
+): Promise<ApiWorkStep> {
+  const res = await requestJson<unknown>(
+    '/api/admin/work-steps',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        stepNumber: payload.stepNumber.trim(),
+        title: payload.title.trim(),
+        description: payload.description.trim(),
+        order: Number(payload.order) || 1,
+        isActive: payload.isActive,
+      }),
+    },
+    token
+  );
+  const obj = (res && typeof res === 'object' ? res : {}) as Record<string, unknown>;
+  const inner = (obj.data && typeof obj.data === 'object' ? obj.data : obj) as Record<string, unknown>;
+  return normalizeWorkStep(inner, 0);
+}
+
+export async function updateAdminWorkStep(
+  token: string,
+  id: number,
+  payload: ApiWorkStepPayload
+): Promise<ApiWorkStep> {
+  const res = await requestJson<unknown>(
+    `/api/admin/work-steps/${encodeURIComponent(String(id))}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({
+        stepNumber: payload.stepNumber.trim(),
+        title: payload.title.trim(),
+        description: payload.description.trim(),
+        order: Number(payload.order) || 1,
+        isActive: payload.isActive,
+      }),
+    },
+    token
+  );
+  const obj = (res && typeof res === 'object' ? res : {}) as Record<string, unknown>;
+  const inner = (obj.data && typeof obj.data === 'object' ? obj.data : obj) as Record<string, unknown>;
+  return normalizeWorkStep(inner, 0);
+}
+
+export async function deleteAdminWorkStep(token: string, id: number): Promise<void> {
+  await requestJson<unknown>(
+    `/api/admin/work-steps/${encodeURIComponent(String(id))}`,
     { method: 'DELETE' },
     token
   );

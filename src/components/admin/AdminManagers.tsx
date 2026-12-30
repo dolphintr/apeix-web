@@ -26,6 +26,8 @@ import {
   type ApiService,
   type ApiServicePayload,
   type ApiUser,
+  type ApiWorkStep,
+  type ApiWorkStepPayload,
 } from '../../services/apeixApi';
 import {
   DEMO_TYPE_OPTIONS,
@@ -37,6 +39,7 @@ import {
 import { exportCmsJson, importCmsJson } from '../../services/cmsRepository';
 import { buildWhatsAppUrl, formatTurkishDate } from '../../utils/imageFallback';
 import { SmartImage } from '../SmartImage';
+import { AdminWorkStepsTab } from './AdminWorkStepsTab';
 import { ImageField } from './ImageField';
 
 const inputCls =
@@ -476,7 +479,6 @@ interface ServiceFormState {
 }
 
 export const ServicesProcessTab: React.FC<{
-  state: CmsState;
   apiServices: ApiService[];
   loading: boolean;
   error: string | null;
@@ -484,10 +486,15 @@ export const ServicesProcessTab: React.FC<{
   onCreateService: (payload: ApiServicePayload) => Promise<void>;
   onUpdateService: (id: number, payload: ApiServicePayload) => Promise<void>;
   onDeleteService: (id: number) => Promise<void>;
-  onUpdate: (updater: (prev: CmsState) => CmsState) => void;
+  workSteps: ApiWorkStep[];
+  workStepsLoading: boolean;
+  workStepsError: string | null;
+  onRefreshWorkSteps: () => Promise<void>;
+  onCreateWorkStep: (payload: ApiWorkStepPayload) => Promise<void>;
+  onUpdateWorkStep: (id: number, payload: ApiWorkStepPayload) => Promise<void>;
+  onDeleteWorkStep: (id: number) => Promise<void>;
   onToast: (type: 'success' | 'error' | 'info', text: string) => void;
 }> = ({
-  state,
   apiServices,
   loading,
   error,
@@ -495,7 +502,13 @@ export const ServicesProcessTab: React.FC<{
   onCreateService,
   onUpdateService,
   onDeleteService,
-  onUpdate,
+  workSteps,
+  workStepsLoading,
+  workStepsError,
+  onRefreshWorkSteps,
+  onCreateWorkStep,
+  onUpdateWorkStep,
+  onDeleteWorkStep,
   onToast,
 }) => {
   const [editing, setEditing] = useState<ServiceFormState | null>(null);
@@ -584,22 +597,6 @@ export const ServicesProcessTab: React.FC<{
     } finally {
       setDeletingId(null);
     }
-  };
-
-  const addStep = () => {
-    const nextNum = String(state.processSteps.length + 1).padStart(2, '0');
-    onUpdate((prev) => ({
-      ...prev,
-      processSteps: [
-        ...prev.processSteps,
-        {
-          id: `step-${Date.now()}`,
-          stepNumber: nextNum,
-          title: 'Yeni Süreç Adımı',
-          description: 'Bu aşamada tamamlanan çıktıları yazın.',
-        },
-      ],
-    }));
   };
 
   return (
@@ -728,111 +725,17 @@ export const ServicesProcessTab: React.FC<{
         )}
       </div>
 
-      {/* Process Steps (CMS) */}
-      <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
-            Çalışma Süreci Adımları ({state.processSteps.length})
-          </h3>
-          <button
-            type="button"
-            onClick={addStep}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Adım Ekle</span>
-          </button>
-        </div>
-
-        <div className="space-y-3">
-          {state.processSteps.map((step, idx) => (
-            <div
-              key={step.id}
-              className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3"
-            >
-              <div className="flex items-center gap-2.5">
-                <input
-                  className={`${inputCls} w-20 font-mono font-bold`}
-                  value={step.stepNumber}
-                  onChange={(e) =>
-                    onUpdate((prev) => ({
-                      ...prev,
-                      processSteps: prev.processSteps.map((p) =>
-                        p.id === step.id ? { ...p, stepNumber: e.target.value } : p
-                      ),
-                    }))
-                  }
-                />
-                <input
-                  className={inputCls}
-                  value={step.title}
-                  onChange={(e) =>
-                    onUpdate((prev) => ({
-                      ...prev,
-                      processSteps: prev.processSteps.map((p) =>
-                        p.id === step.id ? { ...p, title: e.target.value } : p
-                      ),
-                    }))
-                  }
-                />
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    disabled={idx === 0}
-                    onClick={() =>
-                      onUpdate((prev) => ({
-                        ...prev,
-                        processSteps: moveItem(prev.processSteps, idx, -1),
-                      }))
-                    }
-                    className="w-8 h-8 rounded-md border border-slate-200 dark:border-slate-700 flex items-center justify-center disabled:opacity-35 cursor-pointer"
-                  >
-                    <ArrowUp className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={idx === state.processSteps.length - 1}
-                    onClick={() =>
-                      onUpdate((prev) => ({
-                        ...prev,
-                        processSteps: moveItem(prev.processSteps, idx, 1),
-                      }))
-                    }
-                    className="w-8 h-8 rounded-md border border-slate-200 dark:border-slate-700 flex items-center justify-center disabled:opacity-35 cursor-pointer"
-                  >
-                    <ArrowDown className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdate((prev) => ({
-                        ...prev,
-                        processSteps: prev.processSteps.filter((p) => p.id !== step.id),
-                      }))
-                    }
-                    className="w-8 h-8 rounded-md border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 flex items-center justify-center cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-              <textarea
-                rows={2}
-                className={inputCls}
-                value={step.description}
-                onChange={(e) =>
-                  onUpdate((prev) => ({
-                    ...prev,
-                    processSteps: prev.processSteps.map((p) =>
-                      p.id === step.id ? { ...p, description: e.target.value } : p
-                    ),
-                  }))
-                }
-              />
-            </div>
-          ))}
-        </div>
-      </div>
+      {/* Live API Work Steps */}
+      <AdminWorkStepsTab
+        workSteps={workSteps}
+        loading={workStepsLoading}
+        error={workStepsError}
+        onRefresh={onRefreshWorkSteps}
+        onCreateStep={onCreateWorkStep}
+        onUpdateStep={onUpdateWorkStep}
+        onDeleteStep={onDeleteWorkStep}
+        onToast={onToast}
+      />
 
       {/* Service Package Modal */}
       {editing && (
