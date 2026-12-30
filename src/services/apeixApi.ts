@@ -1,5 +1,21 @@
 export const API_BASE_URL = 'https://api.apeix.com.tr';
 
+const DIRECT_ALLOWED_HOSTS = new Set([
+  'apeix.com.tr',
+  'www.apeix.com.tr',
+  'localhost',
+  '127.0.0.1',
+]);
+
+export function getApiBaseUrl(): string {
+  if (typeof window === 'undefined') return API_BASE_URL;
+  const host = window.location.hostname.toLowerCase();
+  if (DIRECT_ALLOWED_HOSTS.has(host)) {
+    return API_BASE_URL;
+  }
+  return '/apeix-proxy';
+}
+
 const JWT_STORAGE_KEY = 'apeix_jwt_token';
 const USER_STORAGE_KEY = 'apeix_auth_user';
 
@@ -20,6 +36,31 @@ export interface ApiServicePayload {
   slug: string;
   description: string;
   price: string | number;
+  features: string[];
+  isActive: boolean;
+}
+
+export interface ApiDemo {
+  id: number;
+  title: string;
+  slug: string;
+  category: string;
+  description: string;
+  imageUrl: string;
+  demoUrl: string;
+  features: string[];
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ApiDemoPayload {
+  title: string;
+  slug: string;
+  category: string;
+  description: string;
+  imageUrl: string;
+  demoUrl: string;
   features: string[];
   isActive: boolean;
 }
@@ -123,7 +164,7 @@ async function requestJson<T>(
 
   let res: Response;
   try {
-    res = await fetch(`${API_BASE_URL}${path}`, {
+    res = await fetch(`${getApiBaseUrl()}${path}`, {
       ...options,
       headers,
     });
@@ -157,8 +198,61 @@ function unwrapArray<T>(payload: unknown): T[] {
     if (Array.isArray(obj.items)) return obj.items as T[];
     if (Array.isArray(obj.services)) return obj.services as T[];
     if (Array.isArray(obj.quotes)) return obj.quotes as T[];
+    if (Array.isArray(obj.demos)) return obj.demos as T[];
   }
   return [];
+}
+
+export function resolveDemoImageUrl(imageUrl?: string | null): string {
+  const raw = (imageUrl || '').trim();
+  if (!raw) return '';
+  if (raw.startsWith('/uploads/')) return `${API_BASE_URL}${raw}`;
+  if (raw.startsWith('/')) return `${API_BASE_URL}${raw}`;
+  if (/^https?:\/\//i.test(raw)) return raw;
+  return '';
+}
+
+export function sanitizeExternalUrl(url?: string | null): string {
+  const raw = (url || '').trim();
+  if (!raw) return '';
+  if (/^https?:\/\//i.test(raw)) return raw;
+  return '';
+}
+
+function parseFeaturesList(rawFeatures: unknown): string[] {
+  if (Array.isArray(rawFeatures)) {
+    return rawFeatures.map((f) => String(f).trim()).filter(Boolean);
+  }
+  if (typeof rawFeatures === 'string') {
+    try {
+      const parsed = JSON.parse(rawFeatures);
+      if (Array.isArray(parsed)) {
+        return parsed.map((f) => String(f).trim()).filter(Boolean);
+      }
+    } catch {
+      return rawFeatures
+        .split(/[\n,]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+  }
+  return [];
+}
+
+function normalizeDemo(raw: Record<string, unknown>): ApiDemo {
+  return {
+    id: Number(raw.id ?? 0),
+    title: String(raw.title ?? ''),
+    slug: String(raw.slug ?? ''),
+    category: String(raw.category ?? 'Genel'),
+    description: String(raw.description ?? ''),
+    imageUrl: typeof raw.imageUrl === 'string' ? raw.imageUrl.trim() : '',
+    demoUrl: typeof raw.demoUrl === 'string' ? raw.demoUrl.trim() : '',
+    features: parseFeaturesList(raw.features),
+    isActive: raw.isActive === undefined ? true : Boolean(raw.isActive),
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : undefined,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
+  };
 }
 
 function normalizeService(raw: Record<string, unknown>): ApiService {
@@ -421,6 +515,129 @@ export async function updateAdminService(
 export async function deleteAdminService(token: string, id: number): Promise<void> {
   await requestJson<unknown>(
     `/api/admin/services/${encodeURIComponent(String(id))}`,
+    { method: 'DELETE' },
+    token
+  );
+}
+
+/* ── Public Demos Endpoints ── */
+
+export async function fetchPublicDemos(category?: string): Promise<ApiDemo[]> {
+  const query =
+    category && category !== 'Tümü'
+      ? `?category=${encodeURIComponent(category)}`
+      : '';
+  const res = await requestJson<unknown>(`/api/demos${query}`, { method: 'GET' });
+  return unwrapArray<Record<string, unknown>>(res).map(normalizeDemo);
+}
+
+export async function fetchPublicDemoBySlug(slug: string): Promise<ApiDemo> {
+  const res = await requestJson<unknown>(
+    `/api/demos/${encodeURIComponent(slug)}`,
+    { method: 'GET' }
+  );
+  const obj = (res && typeof res === 'object' ? res : {}) as Record<string, unknown>;
+  const inner = (obj.data && typeof obj.data === 'object' ? obj.data : obj) as Record<string, unknown>;
+  return normalizeDemo(inner);
+}
+
+/* ── Admin Demos Endpoints (JWT Bearer) ── */
+
+export async function fetchAdminDemos(token: string): Promise<ApiDemo[]> {
+  const res = await requestJson<unknown>('/api/admin/demos', { method: 'GET' }, token);
+  return unwrapArray<Record<string, unknown>>(res).map(normalizeDemo);
+}
+
+export async function uploadAdminDemoImage(
+  token: string,
+  file: File
+): Promise<{ imageUrl: string }> {
+  const formData = new FormData();
+  formData.append('image', file);
+
+  const headers = new Headers();
+  headers.set('Accept', 'application/json');
+  headers.set('Authorization', `Bearer ${token}`);
+
+  let res: Response;
+  try {
+    res = await fetch(`${getApiBaseUrl()}/api/admin/demos/upload`, {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+  } catch {
+    throw new ApiError(
+      'Görsel yüklenirken sunucuya bağlanılamadı. Lütfen tekrar deneyin.',
+      0
+    );
+  }
+
+  const contentType = res.headers.get('content-type') || '';
+  const body = contentType.includes('application/json')
+    ? await res.json().catch(() => null)
+    : null;
+
+  if (!res.ok) {
+    const msg =
+      (body && typeof body === 'object' && ('error' in body || 'message' in body)
+        ? String((body as { error?: string; message?: string }).error || (body as { message?: string }).message)
+        : null) || `Görsel yüklenemedi (${res.status}).`;
+    throw new ApiError(msg, res.status);
+  }
+
+  const root = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  const data =
+    root.data && typeof root.data === 'object'
+      ? (root.data as Record<string, unknown>)
+      : root;
+  const imageUrl = typeof data.imageUrl === 'string' ? data.imageUrl.trim() : '';
+
+  if (!imageUrl) {
+    throw new ApiError('Sunucudan görsel adresi (imageUrl) alınamadı.', 500);
+  }
+
+  return { imageUrl };
+}
+
+export async function createAdminDemo(
+  token: string,
+  payload: ApiDemoPayload
+): Promise<ApiDemo> {
+  const res = await requestJson<unknown>(
+    '/api/admin/demos',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    token
+  );
+  const obj = (res && typeof res === 'object' ? res : {}) as Record<string, unknown>;
+  const inner = (obj.data && typeof obj.data === 'object' ? obj.data : obj) as Record<string, unknown>;
+  return normalizeDemo(inner);
+}
+
+export async function updateAdminDemo(
+  token: string,
+  id: number,
+  payload: ApiDemoPayload
+): Promise<ApiDemo> {
+  const res = await requestJson<unknown>(
+    `/api/admin/demos/${encodeURIComponent(String(id))}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+    token
+  );
+  const obj = (res && typeof res === 'object' ? res : {}) as Record<string, unknown>;
+  const inner = (obj.data && typeof obj.data === 'object' ? obj.data : obj) as Record<string, unknown>;
+  return normalizeDemo(inner);
+}
+
+export async function deleteAdminDemo(token: string, id: number): Promise<void> {
+  await requestJson<unknown>(
+    `/api/admin/demos/${encodeURIComponent(String(id))}`,
     { method: 'DELETE' },
     token
   );

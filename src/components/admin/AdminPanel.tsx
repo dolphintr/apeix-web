@@ -11,6 +11,7 @@ import {
   LogOut,
   Menu,
   MessageCircle,
+  MonitorPlay,
   Moon,
   Palette,
   RefreshCw,
@@ -19,6 +20,8 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  ApiDemo,
+  ApiDemoPayload,
   ApiQuote,
   ApiService,
   ApiServicePayload,
@@ -26,6 +29,7 @@ import type {
 } from '../../services/apeixApi';
 import type { CmsState } from '../../types/cms';
 import { buildWhatsAppUrl, formatTurkishDate } from '../../utils/imageFallback';
+import { AdminDemosTab } from './AdminDemosTab';
 import {
   BrandHeaderTab,
   HeroStatsTab,
@@ -42,11 +46,15 @@ import {
 
 interface AdminPanelProps {
   state: CmsState;
+  jwtToken: string;
   authUser: ApiUser;
   isAdmin: boolean;
   apiServices: ApiService[];
   adminServicesLoading: boolean;
   adminServicesError: string | null;
+  apiDemos: ApiDemo[];
+  adminDemosLoading: boolean;
+  adminDemosError: string | null;
   apiQuotes: ApiQuote[];
   adminQuotesLoading: boolean;
   adminQuotesError: string | null;
@@ -59,6 +67,11 @@ interface AdminPanelProps {
   onCreateService: (payload: ApiServicePayload) => Promise<void>;
   onUpdateService: (id: number, payload: ApiServicePayload) => Promise<void>;
   onDeleteService: (id: number) => Promise<void>;
+  onRefreshAdminDemos: () => Promise<void>;
+  onCreateDemo: (payload: ApiDemoPayload) => Promise<void>;
+  onUpdateDemo: (id: number, payload: ApiDemoPayload) => Promise<void>;
+  onDeleteDemo: (id: number) => Promise<void>;
+  onUnauthorized: () => void;
   onRefreshAdminQuotes: () => Promise<void>;
   onUpdateQuoteStatus: (id: number | string, status: string) => Promise<void>;
   onDeleteQuote: (id: number | string) => Promise<void>;
@@ -78,6 +91,7 @@ const NAV_ITEMS: { id: AdminSection; label: string; icon: React.ReactNode }[] = 
   { id: 'hero', label: 'Hero & İstatistikler', icon: <LayoutTemplate className="w-4 h-4" /> },
   { id: 'slider', label: 'Hero Slider Görselleri', icon: <Images className="w-4 h-4" /> },
   { id: 'projects', label: 'Projeler & Kategoriler', icon: <Briefcase className="w-4 h-4" /> },
+  { id: 'demos', label: 'Demolar', icon: <MonitorPlay className="w-4 h-4" /> },
   { id: 'services', label: 'Hizmetler & Süreç', icon: <Layers className="w-4 h-4" /> },
   { id: 'quotes', label: 'Teklif Talepleri (CRM)', icon: <Inbox className="w-4 h-4" /> },
   { id: 'settings', label: 'Form, Footer & Sistem', icon: <Settings className="w-4 h-4" /> },
@@ -85,11 +99,15 @@ const NAV_ITEMS: { id: AdminSection; label: string; icon: React.ReactNode }[] = 
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({
   state,
+  jwtToken,
   authUser,
   isAdmin,
   apiServices,
   adminServicesLoading,
   adminServicesError,
+  apiDemos,
+  adminDemosLoading,
+  adminDemosError,
   apiQuotes,
   adminQuotesLoading,
   adminQuotesError,
@@ -102,6 +120,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onCreateService,
   onUpdateService,
   onDeleteService,
+  onRefreshAdminDemos,
+  onCreateDemo,
+  onUpdateDemo,
+  onDeleteDemo,
+  onUnauthorized,
   onRefreshAdminQuotes,
   onUpdateQuoteStatus,
   onDeleteQuote,
@@ -409,6 +432,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <ProjectsCategoriesTab
                     state={state}
                     onUpdate={onUpdate}
+                    onToast={onToast}
+                  />
+                )}
+                {section === 'demos' && (
+                  <AdminDemosTab
+                    jwtToken={jwtToken}
+                    apiDemos={apiDemos}
+                    loading={adminDemosLoading}
+                    error={adminDemosError}
+                    onRefresh={onRefreshAdminDemos}
+                    onCreateDemo={onCreateDemo}
+                    onUpdateDemo={onUpdateDemo}
+                    onDeleteDemo={onDeleteDemo}
+                    onUnauthorized={onUnauthorized}
                     onToast={onToast}
                   />
                 )}

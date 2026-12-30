@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ContactSection } from './components/ContactSection';
+import { DemosShowcase } from './components/DemosShowcase';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { HeroSection } from './components/HeroSection';
@@ -13,21 +14,28 @@ import { checkAdminEntry, extractCandidateSlug } from './services/adminAuth';
 import {
   ApiError,
   clearStoredAuth,
+  createAdminDemo,
   createAdminService,
+  deleteAdminDemo,
   deleteAdminQuote,
   deleteAdminService,
+  fetchAdminDemos,
   fetchAdminQuotes,
   fetchAdminServices,
   fetchMeWithApi,
   fetchMyQuotes,
+  fetchPublicDemos,
   fetchPublicServices,
   getStoredAuthUser,
   getStoredJwtToken,
   saveStoredAuth,
   submitPublicQuote,
+  updateAdminDemo,
   updateAdminQuoteStatus,
   updateAdminService,
   type ApiAuthResult,
+  type ApiDemo,
+  type ApiDemoPayload,
   type ApiQuote,
   type ApiService,
   type ApiServicePayload,
@@ -75,6 +83,12 @@ export default function App() {
   const [servicesLoading, setServicesLoading] = useState(true);
   const [servicesError, setServicesError] = useState<string | null>(null);
 
+  // Live API: Public Demos
+  const [publicDemos, setPublicDemos] = useState<ApiDemo[]>([]);
+  const [demosLoading, setDemosLoading] = useState(true);
+  const [demosError, setDemosError] = useState<string | null>(null);
+  const [prefilledQuoteService, setPrefilledQuoteService] = useState<string | null>(null);
+
   // Live API: JWT Auth
   const [jwtToken, setJwtToken] = useState<string | null>(() => getStoredJwtToken());
   const [authUser, setAuthUser] = useState<ApiUser | null>(() => getStoredAuthUser());
@@ -84,6 +98,10 @@ export default function App() {
   const [adminServices, setAdminServices] = useState<ApiService[]>([]);
   const [adminServicesLoading, setAdminServicesLoading] = useState(false);
   const [adminServicesError, setAdminServicesError] = useState<string | null>(null);
+
+  const [adminDemos, setAdminDemos] = useState<ApiDemo[]>([]);
+  const [adminDemosLoading, setAdminDemosLoading] = useState(false);
+  const [adminDemosError, setAdminDemosError] = useState<string | null>(null);
 
   const [adminQuotes, setAdminQuotes] = useState<ApiQuote[]>([]);
   const [adminQuotesLoading, setAdminQuotesLoading] = useState(false);
@@ -113,9 +131,11 @@ export default function App() {
       setAuthUser(null);
       setIsAdmin(false);
       setAdminServices([]);
+      setAdminDemos([]);
       setAdminQuotes([]);
       setMyQuotes([]);
       setAdminServicesError(null);
+      setAdminDemosError(null);
       setAdminQuotesError(null);
       setMyQuotesError(null);
       if (notifyExpired) {
@@ -164,6 +184,28 @@ export default function App() {
   useEffect(() => {
     void loadPublicServices();
   }, [loadPublicServices]);
+
+  // Fetch public Demolar from live API
+  const loadPublicDemos = useCallback(async () => {
+    setDemosLoading(true);
+    setDemosError(null);
+    try {
+      const list = await fetchPublicDemos();
+      setPublicDemos(list);
+    } catch (err) {
+      setDemosError(
+        err instanceof Error
+          ? err.message
+          : 'Demolar sunucudan alınamadı.'
+      );
+    } finally {
+      setDemosLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadPublicDemos();
+  }, [loadPublicDemos]);
 
   // Secret / panel entry link detection
   useEffect(() => {
@@ -305,6 +347,33 @@ export default function App() {
     [clearPanelSession]
   );
 
+  const loadAdminDemos = useCallback(
+    async (token: string): Promise<'ok' | 'forbidden' | 'unauthorized' | 'error'> => {
+      setAdminDemosLoading(true);
+      setAdminDemosError(null);
+      try {
+        const list = await fetchAdminDemos(token);
+        setAdminDemos(list);
+        return 'ok';
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          clearPanelSession(true);
+          return 'unauthorized';
+        }
+        if (err instanceof ApiError && err.status === 403) {
+          return 'forbidden';
+        }
+        setAdminDemosError(
+          err instanceof Error ? err.message : 'Demolar yüklenemedi.'
+        );
+        return 'error';
+      } finally {
+        setAdminDemosLoading(false);
+      }
+    },
+    [clearPanelSession]
+  );
+
   // Hydrate panel data whenever authenticated & panel is open
   useEffect(() => {
     if (!panelSlug || !jwtToken || !authUser) return;
@@ -317,17 +386,29 @@ export default function App() {
         return;
       }
 
-      const [srvStatus, quoteStatus] = await Promise.all([
+      const [srvStatus, demoStatus, quoteStatus] = await Promise.all([
         loadAdminServices(jwtToken),
+        loadAdminDemos(jwtToken),
         loadAdminQuotes(jwtToken),
       ]);
 
       if (cancelled) return;
-      if (srvStatus === 'unauthorized' || quoteStatus === 'unauthorized') return;
+      if (
+        srvStatus === 'unauthorized' ||
+        demoStatus === 'unauthorized' ||
+        quoteStatus === 'unauthorized'
+      ) {
+        return;
+      }
 
-      if (srvStatus === 'forbidden' || quoteStatus === 'forbidden') {
+      if (
+        srvStatus === 'forbidden' ||
+        demoStatus === 'forbidden' ||
+        quoteStatus === 'forbidden'
+      ) {
         setIsAdmin(false);
         setAdminServicesError(null);
+        setAdminDemosError(null);
         setAdminQuotesError(null);
         await loadMyQuotes(jwtToken);
       } else {
@@ -339,7 +420,15 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [panelSlug, jwtToken, authUser, loadAdminServices, loadAdminQuotes, loadMyQuotes]);
+  }, [
+    panelSlug,
+    jwtToken,
+    authUser,
+    loadAdminServices,
+    loadAdminDemos,
+    loadAdminQuotes,
+    loadMyQuotes,
+  ]);
 
   const storageErrorShownRef = useRef(false);
   const isFirstPersistRef = useRef(true);
@@ -482,6 +571,66 @@ export default function App() {
     }
   };
 
+  // Admin Demo CRUD callbacks (Bearer JWT)
+  const handleCreateDemo = async (payload: ApiDemoPayload) => {
+    if (!jwtToken) return;
+    try {
+      await createAdminDemo(jwtToken, payload);
+      await Promise.all([loadAdminDemos(jwtToken), loadPublicDemos()]);
+      pushToast('success', 'Yeni demo proje eklendi.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearPanelSession(true);
+      } else {
+        pushToast('error', err instanceof Error ? err.message : 'Demo eklenemedi.');
+      }
+      throw err;
+    }
+  };
+
+  const handleUpdateDemo = async (id: number, payload: ApiDemoPayload) => {
+    if (!jwtToken) return;
+    try {
+      await updateAdminDemo(jwtToken, id, payload);
+      await Promise.all([loadAdminDemos(jwtToken), loadPublicDemos()]);
+      pushToast('success', 'Demo proje güncellendi.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearPanelSession(true);
+      } else {
+        pushToast('error', err instanceof Error ? err.message : 'Demo güncellenemedi.');
+      }
+      throw err;
+    }
+  };
+
+  const handleDeleteDemo = async (id: number) => {
+    if (!jwtToken) return;
+    try {
+      await deleteAdminDemo(jwtToken, id);
+      setAdminDemos((prev) => prev.filter((d) => d.id !== id));
+      await loadPublicDemos();
+      pushToast('info', 'Demo proje silindi.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearPanelSession(true);
+      } else {
+        pushToast('error', err instanceof Error ? err.message : 'Demo silinemedi.');
+      }
+      throw err;
+    }
+  };
+
+  const handleRequestQuoteForDemo = useCallback((demoTitle: string) => {
+    setPrefilledQuoteService(demoTitle);
+    const el = document.getElementById('teklif');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      window.location.hash = '#teklif';
+    }
+  }, []);
+
   const handleUpdateQuoteStatus = async (id: number | string, status: string) => {
     if (!jwtToken) return;
     try {
@@ -546,11 +695,15 @@ export default function App() {
       <>
         <AdminPanel
           state={cmsState}
+          jwtToken={jwtToken}
           authUser={authUser}
           isAdmin={isAdmin}
           apiServices={adminServices}
           adminServicesLoading={adminServicesLoading}
           adminServicesError={adminServicesError}
+          apiDemos={adminDemos}
+          adminDemosLoading={adminDemosLoading}
+          adminDemosError={adminDemosError}
           apiQuotes={adminQuotes}
           adminQuotesLoading={adminQuotesLoading}
           adminQuotesError={adminQuotesError}
@@ -565,6 +718,13 @@ export default function App() {
           onCreateService={handleCreateService}
           onUpdateService={handleUpdateService}
           onDeleteService={handleDeleteService}
+          onRefreshAdminDemos={async () => {
+            await loadAdminDemos(jwtToken);
+          }}
+          onCreateDemo={handleCreateDemo}
+          onUpdateDemo={handleUpdateDemo}
+          onDeleteDemo={handleDeleteDemo}
+          onUnauthorized={() => clearPanelSession(true)}
           onRefreshAdminQuotes={async () => {
             await loadAdminQuotes(jwtToken);
           }}
@@ -631,6 +791,17 @@ export default function App() {
             void loadPublicServices();
           }}
           processSteps={cmsState.processSteps}
+          afterServices={
+            <DemosShowcase
+              demos={publicDemos}
+              loading={demosLoading}
+              error={demosError}
+              onRetry={() => {
+                void loadPublicDemos();
+              }}
+              onRequestQuoteForDemo={handleRequestQuoteForDemo}
+            />
+          }
         />
 
         <ContactSection
@@ -638,6 +809,8 @@ export default function App() {
           form={cmsState.form}
           projects={cmsState.projects}
           apiServices={publicServices}
+          prefilledService={prefilledQuoteService}
+          onPrefilledConsumed={() => setPrefilledQuoteService(null)}
           onSubmitQuote={handleSubmitQuote}
         />
       </main>

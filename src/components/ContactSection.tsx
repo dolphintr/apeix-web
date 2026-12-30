@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
@@ -17,6 +17,8 @@ interface ContactSectionProps {
   form: FormConfig;
   projects: ProjectItem[];
   apiServices: ApiService[];
+  prefilledService?: string | null;
+  onPrefilledConsumed?: () => void;
   onSubmitQuote: (payload: {
     name: string;
     email: string;
@@ -31,6 +33,8 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
   form,
   projects,
   apiServices,
+  prefilledService,
+  onPrefilledConsumed,
   onSubmitQuote,
 }) => {
   const [name, setName] = useState('');
@@ -44,6 +48,20 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
 
   const visibleProjects = projects.filter((p) => p.visible);
   const activeServices = apiServices.filter((s) => s.isActive !== false);
+
+  useEffect(() => {
+    if (!prefilledService) return;
+    setServiceType(prefilledService);
+    setSubmitted(false);
+    setError('');
+    onPrefilledConsumed?.();
+  }, [prefilledService, onPrefilledConsumed]);
+
+  const isCustomServiceOption =
+    Boolean(serviceType) &&
+    serviceType !== 'Özel Web Uygulaması / Diğer' &&
+    !activeServices.some((s) => s.title === serviceType) &&
+    !visibleProjects.some((p) => p.title === serviceType);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -298,6 +316,11 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
                                   {p.title} ({p.domain})
                                 </option>
                               ))}
+                            </optgroup>
+                          )}
+                          {isCustomServiceOption && (
+                            <optgroup label="Seçilen Demo Proje">
+                              <option value={serviceType}>{serviceType}</option>
                             </optgroup>
                           )}
                           <option value="Özel Web Uygulaması / Diğer">

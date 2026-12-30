@@ -15,6 +15,13 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  const hasDemosLink = brand.navItems.some(
+    (item) => item.href === '#demolar' || item.label.toLocaleLowerCase('tr-TR') === 'demolar'
+  );
+  const effectiveNavItems = hasDemosLink
+    ? brand.navItems
+    : [...brand.navItems, { id: 'nav-demos-auto', label: 'Demolar', href: '#demolar' }];
+
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-950/90 backdrop-blur-md">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
@@ -32,7 +39,7 @@ export const Header: React.FC<HeaderProps> = ({
           aria-label="Ana menü"
           className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300"
         >
-          {brand.navItems.map((item) => (
+          {effectiveNavItems.map((item) => (
             <a
               key={item.id}
               href={item.href}
@@ -77,7 +84,7 @@ export const Header: React.FC<HeaderProps> = ({
       {mobileOpen && (
         <div className="md:hidden border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-4 space-y-2 animate-fade-in">
           <nav className="flex flex-col space-y-1">
-            {brand.navItems.map((item) => (
+            {effectiveNavItems.map((item) => (
               <a
                 key={item.id}
                 href={item.href}

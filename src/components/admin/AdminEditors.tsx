@@ -28,6 +28,7 @@ export type AdminSection =
   | 'hero'
   | 'slider'
   | 'projects'
+  | 'demos'
   | 'services'
   | 'quotes'
   | 'settings';

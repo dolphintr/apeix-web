@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import https from 'node:https';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import express, { type Request, type Response } from 'express';
@@ -209,6 +210,96 @@ function verifyPasswordAgainstActive(password: string): { ok: boolean; username:
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
+
+  // Same-origin proxy for live https://api.apeix.com.tr (mounted before express.json so multipart uploads stream intact)
+  const UPSTREAM_HOST = 'api.apeix.com.tr';
+  const UPSTREAM_ORIGIN = `https://${UPSTREAM_HOST}`;
+  const ALLOWED_PROXY_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
+
+  app.use('/apeix-proxy', (req: Request, res: Response) => {
+    const method = (req.method || 'GET').toUpperCase();
+    if (!ALLOWED_PROXY_METHODS.has(method)) {
+      return res.status(405).json({ error: 'Desteklenmeyen HTTP metodu.' });
+    }
+    if (method === 'OPTIONS') {
+      return res.status(204).end();
+    }
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(req.url || '/', UPSTREAM_ORIGIN);
+    } catch {
+      return res.status(400).json({ error: 'Geçersiz istek yolu.' });
+    }
+
+    if (
+      parsedUrl.origin !== UPSTREAM_ORIGIN ||
+      parsedUrl.pathname.includes('..') ||
+      !(parsedUrl.pathname.startsWith('/api/') || parsedUrl.pathname.startsWith('/uploads/'))
+    ) {
+      return res.status(403).json({ error: 'Bu yol üzerinden proxy erişimine izin verilmiyor.' });
+    }
+
+    const forwardHeaders: Record<string, string> = {
+      host: UPSTREAM_HOST,
+      origin: 'https://apeix.com.tr',
+      'accept-encoding': 'identity',
+    };
+    const safeReqHeaders = ['accept', 'authorization', 'content-type', 'content-length'] as const;
+    for (const h of safeReqHeaders) {
+      const val = req.headers[h];
+      if (typeof val === 'string' && val.length > 0) {
+        forwardHeaders[h] = val;
+      }
+    }
+
+    const proxyReq = https.request(
+      {
+        hostname: UPSTREAM_HOST,
+        port: 443,
+        path: `${parsedUrl.pathname}${parsedUrl.search}`,
+        method,
+        headers: forwardHeaders,
+        timeout: 30_000,
+      },
+      (proxyRes) => {
+        const status = proxyRes.statusCode || 502;
+        res.status(status);
+        const safeResHeaders = ['content-type', 'content-length', 'cache-control', 'etag', 'last-modified'] as const;
+        for (const h of safeResHeaders) {
+          const val = proxyRes.headers[h];
+          if (val !== undefined) {
+            res.setHeader(h, val);
+          }
+        }
+        proxyRes.pipe(res);
+      }
+    );
+
+    proxyReq.on('timeout', () => {
+      proxyReq.destroy();
+      if (!res.headersSent) {
+        res.status(504).json({ error: 'Canlı API sunucusu zaman aşımına uğradı.' });
+      }
+    });
+
+    proxyReq.on('error', () => {
+      if (!res.headersSent) {
+        res.status(502).json({ error: 'Canlı API sunucusuna şu anda ulaşılamıyor.' });
+      }
+    });
+
+    req.on('aborted', () => {
+      proxyReq.destroy();
+    });
+
+    if (method === 'GET' || method === 'HEAD') {
+      proxyReq.end();
+    } else {
+      req.pipe(proxyReq);
+    }
+  });
+
   app.use(express.json({ limit: '1mb' }));
 
   // Periodically prune expired sessions and rate buckets

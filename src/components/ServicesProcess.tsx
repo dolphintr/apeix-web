@@ -11,6 +11,7 @@ interface ServicesProcessProps {
   servicesError: string | null;
   onRetryServices: () => void;
   processSteps: ProcessStep[];
+  afterServices?: React.ReactNode;
 }
 
 const FALLBACK_ICONS: ServiceIconName[] = [
@@ -62,6 +63,7 @@ export const ServicesProcess: React.FC<ServicesProcessProps> = ({
   servicesError,
   onRetryServices,
   processSteps,
+  afterServices,
 }) => {
   const activeServices = apiServices.filter((s) => s.isActive !== false);
 
@@ -176,6 +178,8 @@ export const ServicesProcess: React.FC<ServicesProcessProps> = ({
           )}
         </div>
       </section>
+
+      {afterServices}
 
       {/* Process Steps */}
       <section
