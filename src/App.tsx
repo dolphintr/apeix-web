@@ -9,14 +9,31 @@ import { ConfirmDialog, ToastStack, type ToastMessage } from './components/Toast
 import { AdminLoginView } from './components/admin/AdminLoginView';
 import { AdminPanel } from './components/admin/AdminPanel';
 import { DemoModal } from './components/demos/DemoModal';
+import { checkAdminEntry, extractCandidateSlug } from './services/adminAuth';
 import {
-  checkAdminEntry,
-  extractCandidateSlug,
-  logoutAdmin,
-  type AdminSessionPayload,
-} from './services/adminAuth';
+  ApiError,
+  clearStoredAuth,
+  createAdminService,
+  deleteAdminQuote,
+  deleteAdminService,
+  fetchAdminQuotes,
+  fetchAdminServices,
+  fetchMeWithApi,
+  fetchMyQuotes,
+  fetchPublicServices,
+  getStoredAuthUser,
+  getStoredJwtToken,
+  saveStoredAuth,
+  submitPublicQuote,
+  updateAdminQuoteStatus,
+  updateAdminService,
+  type ApiAuthResult,
+  type ApiQuote,
+  type ApiService,
+  type ApiServicePayload,
+  type ApiUser,
+} from './services/apeixApi';
 import {
-  createQuoteRecord,
   incrementDemoAnalytics,
   loadCmsState,
   loadTheme,
@@ -26,20 +43,54 @@ import {
 } from './services/cmsRepository';
 import type { CmsState, DemoType } from './types/cms';
 
-interface ActiveAdminRoute {
-  slug: string;
-  configured: boolean;
-  envControlled: boolean;
+const CLIENT_FALLBACK_ENTRY_SLUGS = new Set([
+  'apeix-gizli-giris',
+  'giris',
+  'panel',
+]);
+
+function isExplicitCustomerRole(role?: string): boolean {
+  if (!role) return false;
+  const normalized = role.trim().toLowerCase();
+  return (
+    normalized === 'user' ||
+    normalized === 'customer' ||
+    normalized === 'client' ||
+    normalized === 'member'
+  );
 }
 
 export default function App() {
   const [cmsState, setCmsState] = useState<CmsState>(() => loadCmsState());
   const [theme, setTheme] = useState<'light' | 'dark'>(() => loadTheme());
   const [activeDemo, setActiveDemo] = useState<{ type: DemoType; title?: string } | null>(null);
-  const [adminRoute, setAdminRoute] = useState<ActiveAdminRoute | null>(null);
-  const [authSession, setAuthSession] = useState<AdminSessionPayload | null>(null);
+  const [panelSlug, setPanelSlug] = useState<string | null>(null);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  // Live API: Public Services
+  const [publicServices, setPublicServices] = useState<ApiService[]>([]);
+  const [servicesLoading, setServicesLoading] = useState(true);
+  const [servicesError, setServicesError] = useState<string | null>(null);
+
+  // Live API: JWT Auth
+  const [jwtToken, setJwtToken] = useState<string | null>(() => getStoredJwtToken());
+  const [authUser, setAuthUser] = useState<ApiUser | null>(() => getStoredAuthUser());
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  // Live API: Admin Panel Data
+  const [adminServices, setAdminServices] = useState<ApiService[]>([]);
+  const [adminServicesLoading, setAdminServicesLoading] = useState(false);
+  const [adminServicesError, setAdminServicesError] = useState<string | null>(null);
+
+  const [adminQuotes, setAdminQuotes] = useState<ApiQuote[]>([]);
+  const [adminQuotesLoading, setAdminQuotesLoading] = useState(false);
+  const [adminQuotesError, setAdminQuotesError] = useState<string | null>(null);
+
+  // Live API: Customer Panel Data
+  const [myQuotes, setMyQuotes] = useState<ApiQuote[]>([]);
+  const [myQuotesLoading, setMyQuotesLoading] = useState(false);
+  const [myQuotesError, setMyQuotesError] = useState<string | null>(null);
 
   const pushToast = useCallback((type: 'success' | 'error' | 'info', text: string) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -53,36 +104,75 @@ export default function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  const clearPanelSession = useCallback(
+    (notifyExpired = false) => {
+      clearStoredAuth();
+      setJwtToken(null);
+      setAuthUser(null);
+      setIsAdmin(false);
+      setAdminServices([]);
+      setAdminQuotes([]);
+      setMyQuotes([]);
+      setAdminServicesError(null);
+      setAdminQuotesError(null);
+      setMyQuotesError(null);
+      if (notifyExpired) {
+        pushToast('error', 'Oturum süreniz doldu. Lütfen tekrar giriş yapın.');
+      }
+    },
+    [pushToast]
+  );
+
   // Sync theme to <html class="dark"> and localStorage
   useEffect(() => {
     saveTheme(theme);
   }, [theme]);
 
-  // Secret link detection (checks both pathname and hash against server)
+  // Fetch public Hizmet Paketleri from live API
+  const loadPublicServices = useCallback(async () => {
+    setServicesLoading(true);
+    setServicesError(null);
+    try {
+      const list = await fetchPublicServices();
+      setPublicServices(list);
+    } catch (err) {
+      setServicesError(
+        err instanceof Error
+          ? err.message
+          : 'Hizmet paketleri sunucudan alınamadı.'
+      );
+    } finally {
+      setServicesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadPublicServices();
+  }, [loadPublicServices]);
+
+  // Secret / panel entry link detection
   useEffect(() => {
     let cancelled = false;
 
     const evaluateRoute = async () => {
       const candidate = extractCandidateSlug();
       if (!candidate) {
-        if (!cancelled) setAdminRoute(null);
+        if (!cancelled) setPanelSlug(null);
         return;
       }
+
+      if (CLIENT_FALLBACK_ENTRY_SLUGS.has(candidate.toLowerCase())) {
+        if (!cancelled) setPanelSlug(candidate);
+        return;
+      }
+
       try {
         const res = await checkAdminEntry(candidate);
         if (!cancelled) {
-          if (res.matched) {
-            setAdminRoute({
-              slug: candidate,
-              configured: Boolean(res.configured),
-              envControlled: Boolean(res.envControlled),
-            });
-          } else {
-            setAdminRoute(null);
-          }
+          setPanelSlug(res.matched ? candidate : null);
         }
       } catch {
-        if (!cancelled) setAdminRoute(null);
+        if (!cancelled) setPanelSlug(null);
       }
     };
 
@@ -96,10 +186,150 @@ export default function App() {
     };
   }, []);
 
+  // Validate stored JWT token via /api/auth/me on initial mount
+  useEffect(() => {
+    const token = getStoredJwtToken();
+    if (!token) return;
+    let cancelled = false;
+
+    const validateSession = async () => {
+      try {
+        const user = await fetchMeWithApi(token);
+        if (cancelled) return;
+        saveStoredAuth(token, user);
+        setJwtToken(token);
+        setAuthUser(user);
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 401) {
+          clearPanelSession(false);
+        }
+      }
+    };
+
+    void validateSession();
+    return () => {
+      cancelled = true;
+    };
+  }, [clearPanelSession]);
+
+  // Protected API loaders
+  const loadAdminServices = useCallback(
+    async (token: string): Promise<'ok' | 'forbidden' | 'unauthorized' | 'error'> => {
+      setAdminServicesLoading(true);
+      setAdminServicesError(null);
+      try {
+        const list = await fetchAdminServices(token);
+        setAdminServices(list);
+        return 'ok';
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          clearPanelSession(true);
+          return 'unauthorized';
+        }
+        if (err instanceof ApiError && err.status === 403) {
+          return 'forbidden';
+        }
+        setAdminServicesError(
+          err instanceof Error ? err.message : 'Hizmet paketleri yüklenemedi.'
+        );
+        return 'error';
+      } finally {
+        setAdminServicesLoading(false);
+      }
+    },
+    [clearPanelSession]
+  );
+
+  const loadAdminQuotes = useCallback(
+    async (token: string): Promise<'ok' | 'forbidden' | 'unauthorized' | 'error'> => {
+      setAdminQuotesLoading(true);
+      setAdminQuotesError(null);
+      try {
+        const list = await fetchAdminQuotes(token);
+        setAdminQuotes(list);
+        return 'ok';
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          clearPanelSession(true);
+          return 'unauthorized';
+        }
+        if (err instanceof ApiError && err.status === 403) {
+          return 'forbidden';
+        }
+        setAdminQuotesError(
+          err instanceof Error ? err.message : 'Teklif talepleri yüklenemedi.'
+        );
+        return 'error';
+      } finally {
+        setAdminQuotesLoading(false);
+      }
+    },
+    [clearPanelSession]
+  );
+
+  const loadMyQuotes = useCallback(
+    async (token: string) => {
+      setMyQuotesLoading(true);
+      setMyQuotesError(null);
+      try {
+        const list = await fetchMyQuotes(token);
+        setMyQuotes(list);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          clearPanelSession(true);
+          return;
+        }
+        setMyQuotesError(
+          err instanceof Error ? err.message : 'Teklifleriniz yüklenemedi.'
+        );
+      } finally {
+        setMyQuotesLoading(false);
+      }
+    },
+    [clearPanelSession]
+  );
+
+  // Hydrate panel data whenever authenticated & panel is open
+  useEffect(() => {
+    if (!panelSlug || !jwtToken || !authUser) return;
+    let cancelled = false;
+
+    const hydratePanel = async () => {
+      if (isExplicitCustomerRole(authUser.role)) {
+        if (!cancelled) setIsAdmin(false);
+        await loadMyQuotes(jwtToken);
+        return;
+      }
+
+      const [srvStatus, quoteStatus] = await Promise.all([
+        loadAdminServices(jwtToken),
+        loadAdminQuotes(jwtToken),
+      ]);
+
+      if (cancelled) return;
+      if (srvStatus === 'unauthorized' || quoteStatus === 'unauthorized') return;
+
+      if (srvStatus === 'forbidden' || quoteStatus === 'forbidden') {
+        setIsAdmin(false);
+        setAdminServicesError(null);
+        setAdminQuotesError(null);
+        await loadMyQuotes(jwtToken);
+      } else {
+        setIsAdmin(true);
+      }
+    };
+
+    void hydratePanel();
+    return () => {
+      cancelled = true;
+    };
+  }, [panelSlug, jwtToken, authUser, loadAdminServices, loadAdminQuotes, loadMyQuotes]);
+
   const storageErrorShownRef = useRef(false);
   const isFirstPersistRef = useRef(true);
 
-  // Persist CMS state changes safely outside React state updaters (never reverts typed input!)
+  // Persist CMS visual state changes safely outside React state updaters
   useEffect(() => {
     if (isFirstPersistRef.current) {
       isFirstPersistRef.current = false;
@@ -133,13 +363,16 @@ export default function App() {
     }
   }, [cmsState, pushToast]);
 
-  const handleReplaceState = useCallback((next: CmsState) => {
-    setCmsState(next);
-    const res = saveCmsState(next);
-    if (!res.ok && res.error) {
-      pushToast('error', res.error);
-    }
-  }, [pushToast]);
+  const handleReplaceState = useCallback(
+    (next: CmsState) => {
+      setCmsState(next);
+      const res = saveCmsState(next);
+      if (!res.ok && res.error) {
+        pushToast('error', res.error);
+      }
+    },
+    [pushToast]
+  );
 
   const handleToggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
@@ -153,71 +386,131 @@ export default function App() {
 
   const navigateHome = () => {
     window.history.pushState(null, '', '/');
-    setAdminRoute(null);
+    setPanelSlug(null);
   };
 
-  const handleAuthenticated = (session: AdminSessionPayload) => {
-    setAuthSession(session);
-    // Keep URL synchronized if user changed the secret slug during setup
-    window.history.replaceState(null, '', `/#${session.secretPath}`);
-    setAdminRoute({
-      slug: session.secretPath,
-      configured: true,
-      envControlled: session.envControlled,
-    });
-    pushToast('success', `Hoş geldiniz, ${session.username}.`);
+  const handleAuthenticated = (result: ApiAuthResult) => {
+    setJwtToken(result.token);
+    setAuthUser(result.user);
+    setIsAdmin(!isExplicitCustomerRole(result.user.role));
+    pushToast('success', `Hoş geldiniz, ${result.user.name || result.user.email}.`);
   };
 
-  const handleAuthUpdated = (next: AdminSessionPayload) => {
-    setAuthSession(next);
-    window.history.replaceState(null, '', `/#${next.secretPath}`);
-    setAdminRoute({
-      slug: next.secretPath,
-      configured: true,
-      envControlled: next.envControlled,
-    });
-  };
-
-  const handleLogout = async () => {
-    if (authSession?.token) {
-      await logoutAdmin(authSession.token);
-    }
-    setAuthSession(null);
+  const handleLogout = () => {
+    clearPanelSession(false);
     navigateHome();
-    pushToast('info', 'Yönetim paneli oturumu kapatıldı.');
+    pushToast('info', 'Oturumunuz kapatıldı.');
   };
 
-  const handleSubmitQuote = (payload: {
+  const handleSubmitQuote = async (payload: {
     name: string;
+    email: string;
     phone: string;
-    projectType: string;
-    notes: string;
+    serviceType: string;
+    message: string;
   }) => {
-    const newQuote = createQuoteRecord(payload);
-    applyCmsUpdate((prev) => ({
-      ...prev,
-      quotes: [newQuote, ...prev.quotes],
-    }));
-    pushToast('success', 'Teklif talebiniz başarıyla kaydedildi.');
+    await submitPublicQuote(payload);
+    pushToast('success', 'Teklif talebiniz başarıyla gönderildi.');
+  };
+
+  // Admin CRUD callbacks (Bearer JWT)
+  const handleCreateService = async (payload: ApiServicePayload) => {
+    if (!jwtToken) return;
+    try {
+      await createAdminService(jwtToken, payload);
+      await Promise.all([loadAdminServices(jwtToken), loadPublicServices()]);
+      pushToast('success', 'Yeni hizmet paketi eklendi.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearPanelSession(true);
+      } else {
+        pushToast('error', err instanceof Error ? err.message : 'Paket eklenemedi.');
+      }
+      throw err;
+    }
+  };
+
+  const handleUpdateService = async (id: number, payload: ApiServicePayload) => {
+    if (!jwtToken) return;
+    try {
+      await updateAdminService(jwtToken, id, payload);
+      await Promise.all([loadAdminServices(jwtToken), loadPublicServices()]);
+      pushToast('success', 'Hizmet paketi güncellendi.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearPanelSession(true);
+      } else {
+        pushToast('error', err instanceof Error ? err.message : 'Paket güncellenemedi.');
+      }
+      throw err;
+    }
+  };
+
+  const handleDeleteService = async (id: number) => {
+    if (!jwtToken) return;
+    try {
+      await deleteAdminService(jwtToken, id);
+      setAdminServices((prev) => prev.filter((s) => s.id !== id));
+      await loadPublicServices();
+      pushToast('info', 'Hizmet paketi silindi.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearPanelSession(true);
+      } else {
+        pushToast('error', err instanceof Error ? err.message : 'Paket silinemedi.');
+      }
+      throw err;
+    }
+  };
+
+  const handleUpdateQuoteStatus = async (id: number | string, status: string) => {
+    if (!jwtToken) return;
+    try {
+      await updateAdminQuoteStatus(jwtToken, id, status);
+      setAdminQuotes((prev) =>
+        prev.map((q) => (q.id === id ? { ...q, status } : q))
+      );
+      pushToast('success', 'Teklif durumu güncellendi.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearPanelSession(true);
+      } else {
+        pushToast('error', err instanceof Error ? err.message : 'Durum güncellenemedi.');
+      }
+      throw err;
+    }
+  };
+
+  const handleDeleteQuote = async (id: number | string) => {
+    if (!jwtToken) return;
+    try {
+      await deleteAdminQuote(jwtToken, id);
+      setAdminQuotes((prev) => prev.filter((q) => q.id !== id));
+      pushToast('info', 'Teklif talebi silindi.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearPanelSession(true);
+      } else {
+        pushToast('error', err instanceof Error ? err.message : 'Teklif silinemedi.');
+      }
+      throw err;
+    }
   };
 
   const handleConfirmReset = () => {
     const defaults = resetCmsState();
     setCmsState(defaults);
     setResetConfirmOpen(false);
-    pushToast('info', 'Tüm site içerikleri varsayılan ayarlara sıfırlandı.');
+    pushToast('info', 'Tüm yerel içerik ayarları varsayılana sıfırlandı.');
   };
 
-  // Secret route active & not yet signed in -> show credential sign-in / first-run setup
-  if (adminRoute && !authSession) {
+  // Panel route active & not yet signed in -> live API Login / Register
+  if (panelSlug && (!jwtToken || !authUser)) {
     return (
       <>
         <AdminLoginView
           brandName={cmsState.brand.name}
           brandTld={cmsState.brand.tld}
-          slug={adminRoute.slug}
-          configured={adminRoute.configured}
-          envControlled={adminRoute.envControlled}
           theme={theme}
           onToggleTheme={handleToggleTheme}
           onAuthenticated={handleAuthenticated}
@@ -228,16 +521,39 @@ export default function App() {
     );
   }
 
-  // Secret route active & authenticated -> show full CMS Dashboard
-  if (adminRoute && authSession) {
+  // Panel route active & authenticated -> Admin CMS or Customer Tekliflerim Panel
+  if (panelSlug && jwtToken && authUser) {
     return (
       <>
         <AdminPanel
           state={cmsState}
-          authSession={authSession}
+          authUser={authUser}
+          isAdmin={isAdmin}
+          apiServices={adminServices}
+          adminServicesLoading={adminServicesLoading}
+          adminServicesError={adminServicesError}
+          apiQuotes={adminQuotes}
+          adminQuotesLoading={adminQuotesLoading}
+          adminQuotesError={adminQuotesError}
+          myQuotes={myQuotes}
+          myQuotesLoading={myQuotesLoading}
+          myQuotesError={myQuotesError}
           theme={theme}
           onToggleTheme={handleToggleTheme}
-          onAuthUpdated={handleAuthUpdated}
+          onRefreshAdminServices={async () => {
+            await loadAdminServices(jwtToken);
+          }}
+          onCreateService={handleCreateService}
+          onUpdateService={handleUpdateService}
+          onDeleteService={handleDeleteService}
+          onRefreshAdminQuotes={async () => {
+            await loadAdminQuotes(jwtToken);
+          }}
+          onUpdateQuoteStatus={handleUpdateQuoteStatus}
+          onDeleteQuote={handleDeleteQuote}
+          onRefreshMyQuotes={async () => {
+            await loadMyQuotes(jwtToken);
+          }}
           onUpdate={applyCmsUpdate}
           onSaveNow={handleSaveNow}
           onReplaceState={handleReplaceState}
@@ -249,8 +565,8 @@ export default function App() {
 
         <ConfirmDialog
           open={resetConfirmOpen}
-          title="Tüm Verileri Varsayılana Sıfırla"
-          description="Yaptığınız tüm içerik, slider, proje, hizmet değişiklikleri ve kaydedilen teklif talepleri silinerek fabrika ayarlarına dönülecektir. Bu işlem geri alınamaz."
+          title="Tüm Yerel Verileri Varsayılana Sıfırla"
+          description="Yaptığınız tüm içerik, slider ve proje düzenlemeleri silinerek fabrika ayarlarına dönülecektir. Canlı API üzerindeki hizmet paketleri ve teklif talepleri etkilenmez."
           confirmLabel="Evet, Sıfırla"
           cancelLabel="Vazgeç"
           danger
@@ -263,7 +579,7 @@ export default function App() {
     );
   }
 
-  // Public homepage — zero visible links, buttons, or hints to the admin panel
+  // Public homepage — exact existing design, live API data for services & quotes
   return (
     <div className="min-h-screen flex flex-col bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-200">
       <Header
@@ -289,7 +605,12 @@ export default function App() {
 
         <ServicesProcess
           headers={cmsState.sectionHeaders}
-          services={cmsState.services}
+          apiServices={publicServices}
+          servicesLoading={servicesLoading}
+          servicesError={servicesError}
+          onRetryServices={() => {
+            void loadPublicServices();
+          }}
           processSteps={cmsState.processSteps}
         />
 
@@ -297,6 +618,7 @@ export default function App() {
           contact={cmsState.contact}
           form={cmsState.form}
           projects={cmsState.projects}
+          apiServices={publicServices}
           onSubmitQuote={handleSubmitQuote}
         />
       </main>

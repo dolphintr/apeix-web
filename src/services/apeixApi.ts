@@ -1,0 +1,427 @@
+export const API_BASE_URL = 'https://api.apeix.com.tr';
+
+const JWT_STORAGE_KEY = 'apeix_jwt_token';
+const USER_STORAGE_KEY = 'apeix_auth_user';
+
+export interface ApiService {
+  id: number;
+  title: string;
+  slug: string;
+  description: string;
+  price: string | number;
+  features: string[];
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ApiServicePayload {
+  title: string;
+  slug: string;
+  description: string;
+  price: string | number;
+  features: string[];
+  isActive: boolean;
+}
+
+export interface ApiQuote {
+  id: number | string;
+  name: string;
+  email: string;
+  phone?: string;
+  serviceType: string;
+  message: string;
+  status: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface ApiUser {
+  id?: number | string;
+  name?: string;
+  email: string;
+  role?: string;
+}
+
+export interface ApiAuthResult {
+  token: string;
+  user: ApiUser;
+}
+
+export interface PublicQuotePayload {
+  name: string;
+  email: string;
+  phone?: string;
+  serviceType: string;
+  message: string;
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/* ── JWT & User Storage (localStorage) ── */
+
+export function getStoredJwtToken(): string | null {
+  try {
+    return localStorage.getItem(JWT_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function getStoredAuthUser(): ApiUser | null {
+  try {
+    const raw = localStorage.getItem(USER_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as ApiUser;
+  } catch {
+    return null;
+  }
+}
+
+export function saveStoredAuth(token: string, user: ApiUser): void {
+  try {
+    localStorage.setItem(JWT_STORAGE_KEY, token);
+    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+  } catch {
+    // Ignore storage quota / privacy mode errors gracefully
+  }
+}
+
+export function clearStoredAuth(): void {
+  try {
+    localStorage.removeItem(JWT_STORAGE_KEY);
+    localStorage.removeItem(USER_STORAGE_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
+/* ── Internal Fetch Helper ── */
+
+async function requestJson<T>(
+  path: string,
+  options: RequestInit = {},
+  token?: string | null
+): Promise<T> {
+  const headers = new Headers(options.headers);
+  if (!headers.has('Accept')) {
+    headers.set('Accept', 'application/json');
+  }
+  if (options.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const activeToken = token ?? null;
+  if (activeToken) {
+    headers.set('Authorization', `Bearer ${activeToken}`);
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers,
+    });
+  } catch {
+    throw new ApiError(
+      'Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.',
+      0
+    );
+  }
+
+  const contentType = res.headers.get('content-type') || '';
+  const isJson = contentType.includes('application/json');
+  const body = isJson ? await res.json().catch(() => null) : null;
+
+  if (!res.ok) {
+    const msg =
+      (body && typeof body === 'object' && ('error' in body || 'message' in body)
+        ? String((body as { error?: string; message?: string }).error || (body as { message?: string }).message)
+        : null) || `İstek başarısız oldu (${res.status}).`;
+    throw new ApiError(msg, res.status);
+  }
+
+  return body as T;
+}
+
+function unwrapArray<T>(payload: unknown): T[] {
+  if (Array.isArray(payload)) return payload as T[];
+  if (payload && typeof payload === 'object') {
+    const obj = payload as Record<string, unknown>;
+    if (Array.isArray(obj.data)) return obj.data as T[];
+    if (Array.isArray(obj.items)) return obj.items as T[];
+    if (Array.isArray(obj.services)) return obj.services as T[];
+    if (Array.isArray(obj.quotes)) return obj.quotes as T[];
+  }
+  return [];
+}
+
+function normalizeService(raw: Record<string, unknown>): ApiService {
+  const rawFeatures = raw.features;
+  let features: string[] = [];
+  if (Array.isArray(rawFeatures)) {
+    features = rawFeatures.map((f) => String(f).trim()).filter(Boolean);
+  } else if (typeof rawFeatures === 'string') {
+    try {
+      const parsed = JSON.parse(rawFeatures);
+      if (Array.isArray(parsed)) {
+        features = parsed.map((f) => String(f).trim()).filter(Boolean);
+      }
+    } catch {
+      features = rawFeatures
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+  }
+
+  return {
+    id: Number(raw.id ?? 0),
+    title: String(raw.title ?? ''),
+    slug: String(raw.slug ?? ''),
+    description: String(raw.description ?? ''),
+    price: (raw.price as string | number) ?? '0',
+    features,
+    isActive: raw.isActive === undefined ? true : Boolean(raw.isActive),
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : undefined,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
+  };
+}
+
+function normalizeQuote(raw: Record<string, unknown>): ApiQuote {
+  return {
+    id: (raw.id as number | string) ?? '',
+    name: String(raw.name ?? ''),
+    email: String(raw.email ?? ''),
+    phone: typeof raw.phone === 'string' ? raw.phone : undefined,
+    serviceType: String(raw.serviceType ?? raw.projectType ?? 'Genel Hizmet'),
+    message: String(raw.message ?? raw.notes ?? ''),
+    status: String(raw.status ?? 'Yeni'),
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : new Date().toISOString(),
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
+  };
+}
+
+export function formatServicePrice(price: string | number): string {
+  const num = Number(String(price).replace(/[^\d.,-]/g, '').replace(',', '.'));
+  if (!Number.isFinite(num) || num <= 0) return 'Teklif Alınız';
+  return `${new Intl.NumberFormat('tr-TR', {
+    maximumFractionDigits: 0,
+  }).format(num)} TL`;
+}
+
+export function slugifyTurkish(input: string): string {
+  return input
+    .toLocaleLowerCase('tr-TR')
+    .replace(/ğ/g, 'g')
+    .replace(/ü/g, 'u')
+    .replace(/ş/g, 's')
+    .replace(/ı/g, 'i')
+    .replace(/ö/g, 'o')
+    .replace(/ç/g, 'c')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+}
+
+/* ── Public Endpoints ── */
+
+export async function fetchPublicServices(): Promise<ApiService[]> {
+  const res = await requestJson<unknown>('/api/services', { method: 'GET' });
+  return unwrapArray<Record<string, unknown>>(res).map(normalizeService);
+}
+
+export async function submitPublicQuote(payload: PublicQuotePayload): Promise<ApiQuote | null> {
+  const res = await requestJson<{ data?: Record<string, unknown> } & Record<string, unknown>>(
+    '/api/quotes',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+  if (res && typeof res === 'object') {
+    const inner = res.data && typeof res.data === 'object' ? res.data : res;
+    return normalizeQuote(inner as Record<string, unknown>);
+  }
+  return null;
+}
+
+/* ── Auth Endpoints ── */
+
+function extractAuthResult(res: unknown, fallbackEmail: string): ApiAuthResult {
+  const root = (res && typeof res === 'object' ? res : {}) as Record<string, unknown>;
+  const data =
+    root.data && typeof root.data === 'object' ? (root.data as Record<string, unknown>) : root;
+
+  const token =
+    typeof data.token === 'string'
+      ? data.token
+      : typeof data.accessToken === 'string'
+      ? data.accessToken
+      : typeof root.token === 'string'
+      ? root.token
+      : '';
+
+  if (!token) {
+    throw new ApiError('Sunucudan geçerli bir oturum anahtarı (token) alınamadı.', 500);
+  }
+
+  const rawUser =
+    data.user && typeof data.user === 'object'
+      ? (data.user as Record<string, unknown>)
+      : root.user && typeof root.user === 'object'
+      ? (root.user as Record<string, unknown>)
+      : data;
+
+  const user: ApiUser = {
+    id: (rawUser.id as number | string) ?? undefined,
+    name: typeof rawUser.name === 'string' ? rawUser.name : undefined,
+    email: typeof rawUser.email === 'string' ? rawUser.email : fallbackEmail,
+    role: typeof rawUser.role === 'string' ? rawUser.role : undefined,
+  };
+
+  saveStoredAuth(token, user);
+  return { token, user };
+}
+
+export async function loginWithApi(email: string, password: string): Promise<ApiAuthResult> {
+  const res = await requestJson<unknown>('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email: email.trim(), password }),
+  });
+  return extractAuthResult(res, email.trim());
+}
+
+export async function registerWithApi(
+  name: string,
+  email: string,
+  password: string
+): Promise<ApiAuthResult> {
+  const res = await requestJson<unknown>('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ name: name.trim(), email: email.trim(), password }),
+  });
+  return extractAuthResult(res, email.trim());
+}
+
+export async function fetchMeWithApi(token: string): Promise<ApiUser> {
+  const res = await requestJson<unknown>('/api/auth/me', { method: 'GET' }, token);
+  const root = (res && typeof res === 'object' ? res : {}) as Record<string, unknown>;
+  const raw =
+    root.user && typeof root.user === 'object'
+      ? (root.user as Record<string, unknown>)
+      : root.data && typeof root.data === 'object'
+      ? (root.data as Record<string, unknown>)
+      : root;
+
+  return {
+    id: (raw.id as number | string) ?? undefined,
+    name: typeof raw.name === 'string' ? raw.name : undefined,
+    email: typeof raw.email === 'string' ? raw.email : '',
+    role: typeof raw.role === 'string' ? raw.role : undefined,
+  };
+}
+
+/* ── Customer Quotes (JWT Bearer) ── */
+
+export async function fetchMyQuotes(token: string): Promise<ApiQuote[]> {
+  const res = await requestJson<unknown>('/api/quotes/my', { method: 'GET' }, token);
+  return unwrapArray<Record<string, unknown>>(res).map(normalizeQuote);
+}
+
+/* ── Admin Quotes (JWT Bearer) ── */
+
+export async function fetchAdminQuotes(token: string): Promise<ApiQuote[]> {
+  const res = await requestJson<unknown>('/api/admin/quotes', { method: 'GET' }, token);
+  return unwrapArray<Record<string, unknown>>(res).map(normalizeQuote);
+}
+
+export async function updateAdminQuoteStatus(
+  token: string,
+  id: number | string,
+  status: string
+): Promise<ApiQuote | null> {
+  const res = await requestJson<unknown>(
+    `/api/admin/quotes/${encodeURIComponent(String(id))}/status`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    },
+    token
+  );
+  if (res && typeof res === 'object') {
+    const obj = res as Record<string, unknown>;
+    const inner = obj.data && typeof obj.data === 'object' ? obj.data : obj;
+    return normalizeQuote(inner as Record<string, unknown>);
+  }
+  return null;
+}
+
+export async function deleteAdminQuote(token: string, id: number | string): Promise<void> {
+  await requestJson<unknown>(
+    `/api/admin/quotes/${encodeURIComponent(String(id))}`,
+    { method: 'DELETE' },
+    token
+  );
+}
+
+/* ── Admin Services / Packages (JWT Bearer) ── */
+
+export async function fetchAdminServices(token: string): Promise<ApiService[]> {
+  const res = await requestJson<unknown>('/api/admin/services', { method: 'GET' }, token);
+  return unwrapArray<Record<string, unknown>>(res).map(normalizeService);
+}
+
+export async function createAdminService(
+  token: string,
+  payload: ApiServicePayload
+): Promise<ApiService> {
+  const res = await requestJson<unknown>(
+    '/api/admin/services',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        ...payload,
+        price: Number(payload.price) || 0,
+      }),
+    },
+    token
+  );
+  const obj = (res && typeof res === 'object' ? res : {}) as Record<string, unknown>;
+  const inner = (obj.data && typeof obj.data === 'object' ? obj.data : obj) as Record<string, unknown>;
+  return normalizeService(inner);
+}
+
+export async function updateAdminService(
+  token: string,
+  id: number,
+  payload: ApiServicePayload
+): Promise<ApiService> {
+  const res = await requestJson<unknown>(
+    `/api/admin/services/${encodeURIComponent(String(id))}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({
+        ...payload,
+        price: Number(payload.price) || 0,
+      }),
+    },
+    token
+  );
+  const obj = (res && typeof res === 'object' ? res : {}) as Record<string, unknown>;
+  const inner = (obj.data && typeof obj.data === 'object' ? obj.data : obj) as Record<string, unknown>;
+  return normalizeService(inner);
+}
+
+export async function deleteAdminService(token: string, id: number): Promise<void> {
+  await requestJson<unknown>(
+    `/api/admin/services/${encodeURIComponent(String(id))}`,
+    { method: 'DELETE' },
+    token
+  );
+}

@@ -2,11 +2,13 @@ import React, { useState } from 'react';
 import {
   CheckCircle2,
   Clock,
+  Loader2,
   Mail,
   MapPin,
   MessageCircle,
   Send,
 } from 'lucide-react';
+import type { ApiService } from '../services/apeixApi';
 import type { ContactInfo, FormConfig, ProjectItem } from '../types/cms';
 import { buildWhatsAppUrl } from '../utils/imageFallback';
 
@@ -14,51 +16,85 @@ interface ContactSectionProps {
   contact: ContactInfo;
   form: FormConfig;
   projects: ProjectItem[];
+  apiServices: ApiService[];
   onSubmitQuote: (payload: {
     name: string;
+    email: string;
     phone: string;
-    projectType: string;
-    notes: string;
-  }) => void;
+    serviceType: string;
+    message: string;
+  }) => Promise<void>;
 }
 
 export const ContactSection: React.FC<ContactSectionProps> = ({
   contact,
   form,
   projects,
+  apiServices,
   onSubmitQuote,
 }) => {
   const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [projectType, setProjectType] = useState('');
+  const [serviceType, setServiceType] = useState('');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
   const visibleProjects = projects.filter((p) => p.visible);
+  const activeServices = apiServices.filter((s) => s.isActive !== false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || name.trim().length < 2) {
+    const cleanName = name.trim();
+    const cleanEmail = email.trim();
+    const cleanPhone = phone.trim();
+    const cleanNotes = notes.trim();
+    const cleanService = serviceType.trim() || 'Özel Web Uygulaması / Diğer';
+
+    if (!cleanName || cleanName.length < 2) {
       setError('Lütfen adınızı ve soyadınızı girin.');
       return;
     }
-    if (!phone.trim() || phone.replace(/\D/g, '').length < 10) {
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError('Lütfen geçerli bir e-posta adresi girin.');
+      return;
+    }
+    if (!cleanPhone || cleanPhone.replace(/\D/g, '').length < 10) {
       setError('Lütfen geçerli bir telefon veya WhatsApp numarası girin.');
       return;
     }
+
+    const composedMessage = cleanNotes
+      ? `Telefon: ${cleanPhone}\n\n${cleanNotes}`
+      : `Telefon: ${cleanPhone}\nProje / Hizmet Talebi: ${cleanService}`;
+
     setError('');
-    onSubmitQuote({
-      name: name.trim(),
-      phone: phone.trim(),
-      projectType: projectType || 'Özel Web Projesi',
-      notes: notes.trim(),
-    });
-    setName('');
-    setPhone('');
-    setProjectType('');
-    setNotes('');
-    setSubmitted(true);
+    setSubmitting(true);
+    try {
+      await onSubmitQuote({
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        serviceType: cleanService,
+        message: composedMessage,
+      });
+      setName('');
+      setEmail('');
+      setPhone('');
+      setServiceType('');
+      setNotes('');
+      setSubmitted(true);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Teklif talebiniz gönderilemedi. Lütfen tekrar deneyin.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const whatsappUrl = buildWhatsAppUrl(
@@ -213,29 +249,62 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
                       </div>
                     </div>
 
-                    <div>
-                      <label
-                        htmlFor="quote-project"
-                        className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
-                      >
-                        {form.projectTypeLabel}
-                      </label>
-                      <select
-                        id="quote-project"
-                        value={projectType}
-                        onChange={(e) => setProjectType(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-orange-500/40 focus:border-orange-500"
-                      >
-                        <option value="">{form.projectTypePlaceholder}</option>
-                        {visibleProjects.map((p) => (
-                          <option key={p.id} value={p.title}>
-                            {p.title} ({p.domain})
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label
+                          htmlFor="quote-email"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                        >
+                          {form.emailLabel || 'E-Posta Adresiniz'} *
+                        </label>
+                        <input
+                          id="quote-email"
+                          type="email"
+                          autoComplete="email"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder={form.emailPlaceholder || 'ornek@firma.com.tr'}
+                          className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-500/40 focus:border-orange-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="quote-project"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                        >
+                          {form.projectTypeLabel}
+                        </label>
+                        <select
+                          id="quote-project"
+                          value={serviceType}
+                          onChange={(e) => setServiceType(e.target.value)}
+                          className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-orange-500/40 focus:border-orange-500"
+                        >
+                          <option value="">{form.projectTypePlaceholder}</option>
+                          {activeServices.length > 0 && (
+                            <optgroup label="Hizmet Paketleri">
+                              {activeServices.map((s) => (
+                                <option key={`srv-${s.id}`} value={s.title}>
+                                  {s.title}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          {visibleProjects.length > 0 && (
+                            <optgroup label="Örnek Projeler">
+                              {visibleProjects.map((p) => (
+                                <option key={`proj-${p.id}`} value={p.title}>
+                                  {p.title} ({p.domain})
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          <option value="Özel Web Uygulaması / Diğer">
+                            Özel Web Uygulaması / Diğer
                           </option>
-                        ))}
-                        <option value="Özel Web Uygulaması / Diğer">
-                          Özel Web Uygulaması / Diğer
-                        </option>
-                      </select>
+                        </select>
+                      </div>
                     </div>
 
                     <div>
@@ -263,10 +332,15 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
 
                     <button
                       type="submit"
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold transition-colors cursor-pointer"
+                      disabled={submitting}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
                     >
-                      <Send className="w-4 h-4" />
-                      <span>{form.submitLabel}</span>
+                      {submitting ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Send className="w-4 h-4" />
+                      )}
+                      <span>{submitting ? 'Gönderiliyor...' : form.submitLabel}</span>
                     </button>
                   </form>
                 </>

@@ -2,36 +2,40 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
-  Check,
-  Copy,
   Download,
   Eye,
   EyeOff,
-  KeyRound,
-  Link2,
+  Loader2,
+  Mail,
   MessageCircle,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   Save,
   Search,
+  ShieldCheck,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import { updateAdminCredentials, type AdminSessionPayload } from '../../services/adminAuth';
+import {
+  formatServicePrice,
+  slugifyTurkish,
+  type ApiQuote,
+  type ApiService,
+  type ApiServicePayload,
+  type ApiUser,
+} from '../../services/apeixApi';
 import {
   DEMO_TYPE_OPTIONS,
   QUOTE_STATUSES,
   type CmsState,
   type DemoType,
   type ProjectItem,
-  type QuoteStatus,
-  type ServiceIconName,
 } from '../../types/cms';
 import { exportCmsJson, importCmsJson } from '../../services/cmsRepository';
 import { buildWhatsAppUrl, formatTurkishDate } from '../../utils/imageFallback';
-import { SERVICE_ICON_OPTIONS, ServiceIcon } from '../ServiceIcon';
 import { SmartImage } from '../SmartImage';
 import { ImageField } from './ImageField';
 
@@ -459,26 +463,127 @@ export const ProjectsCategoriesTab: React.FC<{
 };
 
 /* ──────────────────────────────────────────────────────────
-   6. SERVICES & PROCESS MANAGER
+   6. SERVICES (LIVE API) & PROCESS MANAGER
 ────────────────────────────────────────────────────────── */
+interface ServiceFormState {
+  id: number | null;
+  title: string;
+  slug: string;
+  description: string;
+  price: string;
+  featuresText: string;
+  isActive: boolean;
+}
+
 export const ServicesProcessTab: React.FC<{
   state: CmsState;
+  apiServices: ApiService[];
+  loading: boolean;
+  error: string | null;
+  onRefresh: () => Promise<void>;
+  onCreateService: (payload: ApiServicePayload) => Promise<void>;
+  onUpdateService: (id: number, payload: ApiServicePayload) => Promise<void>;
+  onDeleteService: (id: number) => Promise<void>;
   onUpdate: (updater: (prev: CmsState) => CmsState) => void;
-}> = ({ state, onUpdate }) => {
-  const addService = () => {
-    onUpdate((prev) => ({
-      ...prev,
-      services: [
-        ...prev.services,
-        {
-          id: `srv-${Date.now()}`,
-          icon: 'Globe',
-          title: 'Yeni Hizmet',
-          description: 'Bu hizmetin işletmenize sağladığı değeri kısaca açıklayın.',
-          badge: 'Özel Çözüm',
-        },
-      ],
-    }));
+  onToast: (type: 'success' | 'error' | 'info', text: string) => void;
+}> = ({
+  state,
+  apiServices,
+  loading,
+  error,
+  onRefresh,
+  onCreateService,
+  onUpdateService,
+  onDeleteService,
+  onUpdate,
+  onToast,
+}) => {
+  const [editing, setEditing] = useState<ServiceFormState | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+
+  const openNewService = () => {
+    setEditing({
+      id: null,
+      title: '',
+      slug: '',
+      description: '',
+      price: '',
+      featuresText: '',
+      isActive: true,
+    });
+  };
+
+  const openEditService = (srv: ApiService) => {
+    setEditing({
+      id: srv.id,
+      title: srv.title,
+      slug: srv.slug,
+      description: srv.description,
+      price: String(srv.price ?? ''),
+      featuresText: srv.features.join('\n'),
+      isActive: srv.isActive !== false,
+    });
+  };
+
+  const handleSaveService = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing) return;
+    const cleanTitle = editing.title.trim();
+    const cleanSlug = (editing.slug.trim() || slugifyTurkish(cleanTitle)).trim();
+    const cleanDesc = editing.description.trim();
+    const numericPrice = Number(String(editing.price).replace(/[^\d.,-]/g, '').replace(',', '.'));
+    const features = editing.featuresText
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+    if (!cleanTitle) {
+      onToast('error', 'Lütfen paket başlığını girin.');
+      return;
+    }
+    if (!cleanSlug) {
+      onToast('error', 'Lütfen geçerli bir slug (kısa adres) girin.');
+      return;
+    }
+    if (!Number.isFinite(numericPrice) || numericPrice < 0) {
+      onToast('error', 'Lütfen geçerli bir fiyat girin.');
+      return;
+    }
+
+    const payload: ApiServicePayload = {
+      title: cleanTitle,
+      slug: cleanSlug,
+      description: cleanDesc,
+      price: numericPrice,
+      features,
+      isActive: editing.isActive,
+    };
+
+    setSaving(true);
+    try {
+      if (editing.id === null) {
+        await onCreateService(payload);
+      } else {
+        await onUpdateService(editing.id, payload);
+      }
+      setEditing(null);
+    } catch {
+      // Toast already surfaced by caller
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    setDeletingId(id);
+    try {
+      await onDeleteService(id);
+    } catch {
+      // Toast already surfaced
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   const addStep = () => {
@@ -499,145 +604,131 @@ export const ServicesProcessTab: React.FC<{
 
   return (
     <div className="space-y-6">
-      {/* Services */}
+      {/* Live API Service Packages */}
       <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
-            Hizmet Kartları ({state.services.length})
-          </h3>
-          <button
-            type="button"
-            onClick={addService}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Hizmet Ekle</span>
-          </button>
-        </div>
-
-        <div className="space-y-3">
-          {state.services.map((srv, idx) => (
-            <div
-              key={srv.id}
-              className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3"
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+              Hizmet Paketleri ({apiServices.length})
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Canlı API (<span className="font-mono">api.apeix.com.tr/api/admin/services</span>) üzerinden yönetilir ve ana sayfaya anında yansır.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void onRefresh()}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-lg bg-orange-50 dark:bg-orange-500/10 text-orange-600 dark:text-orange-400 flex items-center justify-center">
-                    <ServiceIcon name={srv.icon} className="w-4 h-4" />
-                  </div>
-                  <select
-                    value={srv.icon}
-                    onChange={(e) =>
-                      onUpdate((prev) => ({
-                        ...prev,
-                        services: prev.services.map((s) =>
-                          s.id === srv.id
-                            ? { ...s, icon: e.target.value as ServiceIconName }
-                            : s
-                        ),
-                      }))
-                    }
-                    className="px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium"
-                  >
-                    {SERVICE_ICON_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={idx === 0}
-                    onClick={() =>
-                      onUpdate((prev) => ({
-                        ...prev,
-                        services: moveItem(prev.services, idx, -1),
-                      }))
-                    }
-                    className="w-8 h-8 rounded-md border border-slate-200 dark:border-slate-700 flex items-center justify-center disabled:opacity-35 cursor-pointer"
-                  >
-                    <ArrowUp className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={idx === state.services.length - 1}
-                    onClick={() =>
-                      onUpdate((prev) => ({
-                        ...prev,
-                        services: moveItem(prev.services, idx, 1),
-                      }))
-                    }
-                    className="w-8 h-8 rounded-md border border-slate-200 dark:border-slate-700 flex items-center justify-center disabled:opacity-35 cursor-pointer"
-                  >
-                    <ArrowDown className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdate((prev) => ({
-                        ...prev,
-                        services: prev.services.filter((s) => s.id !== srv.id),
-                      }))
-                    }
-                    className="w-8 h-8 rounded-md border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 flex items-center justify-center cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <input
-                  className={inputCls}
-                  value={srv.title}
-                  placeholder="Hizmet Başlığı"
-                  onChange={(e) =>
-                    onUpdate((prev) => ({
-                      ...prev,
-                      services: prev.services.map((s) =>
-                        s.id === srv.id ? { ...s, title: e.target.value } : s
-                      ),
-                    }))
-                  }
-                />
-                <input
-                  className={inputCls}
-                  value={srv.badge}
-                  placeholder="Özellik etiketi"
-                  onChange={(e) =>
-                    onUpdate((prev) => ({
-                      ...prev,
-                      services: prev.services.map((s) =>
-                        s.id === srv.id ? { ...s, badge: e.target.value } : s
-                      ),
-                    }))
-                  }
-                />
-              </div>
-
-              <textarea
-                rows={2}
-                className={inputCls}
-                value={srv.description}
-                onChange={(e) =>
-                  onUpdate((prev) => ({
-                    ...prev,
-                    services: prev.services.map((s) =>
-                      s.id === srv.id ? { ...s, description: e.target.value } : s
-                    ),
-                  }))
-                }
-              />
-            </div>
-          ))}
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Yenile</span>
+            </button>
+            <button
+              type="button"
+              onClick={openNewService}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Yeni Paket Ekle</span>
+            </button>
+          </div>
         </div>
+
+        {error && (
+          <div className="p-3.5 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-xs font-medium text-red-700 dark:text-red-300">
+            {error}
+          </div>
+        )}
+
+        {loading && apiServices.length === 0 ? (
+          <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400 inline-flex items-center justify-center gap-2 w-full">
+            <Loader2 className="w-4 h-4 animate-spin text-orange-500" />
+            <span>Paketler yükleniyor...</span>
+          </div>
+        ) : apiServices.length === 0 ? (
+          <div className="p-8 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center text-sm text-slate-500 dark:text-slate-400">
+            Henüz hizmet paketi bulunmuyor. "Yeni Paket Ekle" butonuyla oluşturabilirsiniz.
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {apiServices.map((srv) => (
+              <div
+                key={srv.id}
+                className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2.5"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center flex-wrap gap-2">
+                      <h4 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                        {srv.title}
+                      </h4>
+                      <span className="font-mono text-[11px] text-slate-400">
+                        /{srv.slug}
+                      </span>
+                      <span
+                        className={`text-[11px] font-semibold ${
+                          srv.isActive !== false
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {srv.isActive !== false ? 'Aktif' : 'Pasif'}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                      {srv.description}
+                    </p>
+                  </div>
+                  <div className="font-display text-base font-extrabold text-orange-600 dark:text-orange-400 tabular-nums shrink-0">
+                    {formatServicePrice(srv.price)}
+                  </div>
+                </div>
+
+                {srv.features.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {srv.features.map((f, idx) => (
+                      <span
+                        key={`${srv.id}-tag-${idx}`}
+                        className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300"
+                      >
+                        {f}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => openEditService(srv)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Düzenle</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingId === srv.id}
+                    onClick={() => void handleDelete(srv.id)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-red-200 dark:border-red-900/50 bg-white dark:bg-slate-900 text-red-600 dark:text-red-400 text-xs font-semibold hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-50 cursor-pointer"
+                  >
+                    {deletingId === srv.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>Sil</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* Process Steps */}
+      {/* Process Steps (CMS) */}
       <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
         <div className="flex items-center justify-between gap-3">
           <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
@@ -742,34 +833,218 @@ export const ServicesProcessTab: React.FC<{
           ))}
         </div>
       </div>
+
+      {/* Service Package Modal */}
+      {editing && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={handleSaveService}
+            className="animate-fade-in w-full max-w-xl max-h-[90vh] flex flex-col rounded-2xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl"
+          >
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <h4 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                {editing.id === null ? 'Yeni Hizmet Paketi Ekle' : 'Hizmet Paketini Düzenle'}
+              </h4>
+              <button
+                type="button"
+                onClick={() => setEditing(null)}
+                className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className={labelCls}>Paket Başlığı *</label>
+                  <input
+                    className={inputCls}
+                    value={editing.title}
+                    onChange={(e) => {
+                      const nextTitle = e.target.value;
+                      setEditing((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              title: nextTitle,
+                              slug:
+                                prev.id === null && (!prev.slug || prev.slug === slugifyTurkish(prev.title))
+                                  ? slugifyTurkish(nextTitle)
+                                  : prev.slug,
+                            }
+                          : null
+                      );
+                    }}
+                    placeholder="Kurumsal Web Paketi"
+                  />
+                </div>
+                <div>
+                  <label className={labelCls}>Slug (URL Anahtarı) *</label>
+                  <input
+                    className={`${inputCls} font-mono text-xs`}
+                    value={editing.slug}
+                    onChange={(e) =>
+                      setEditing((prev) =>
+                        prev ? { ...prev, slug: slugifyTurkish(e.target.value) } : null
+                      )
+                    }
+                    placeholder="kurumsal-web-paketi"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className={labelCls}>Fiyat (TL) *</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="1"
+                  className={`${inputCls} tabular-nums`}
+                  value={editing.price}
+                  onChange={(e) =>
+                    setEditing((prev) => (prev ? { ...prev, price: e.target.value } : null))
+                  }
+                  placeholder="15000"
+                />
+              </div>
+
+              <div>
+                <label className={labelCls}>Açıklama</label>
+                <textarea
+                  rows={3}
+                  className={inputCls}
+                  value={editing.description}
+                  onChange={(e) =>
+                    setEditing((prev) => (prev ? { ...prev, description: e.target.value } : null))
+                  }
+                  placeholder="Paketin kapsamını ve işletmeye sağladığı avantajı açıklayın."
+                />
+              </div>
+
+              <div>
+                <label className={labelCls}>Özellikler (Her satıra bir madde)</label>
+                <textarea
+                  rows={4}
+                  className={inputCls}
+                  value={editing.featuresText}
+                  onChange={(e) =>
+                    setEditing((prev) =>
+                      prev ? { ...prev, featuresText: e.target.value } : null
+                    )
+                  }
+                  placeholder={'Mobil uyumlu arayüz\nYönetim paneli\nSEO temel kurulumu'}
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editing.isActive}
+                  onChange={(e) =>
+                    setEditing((prev) =>
+                      prev ? { ...prev, isActive: e.target.checked } : null
+                    )
+                  }
+                  className="accent-orange-500 w-4 h-4"
+                />
+                Ana sayfada aktif olarak yayınla
+              </label>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditing(null)}
+                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Vazgeç
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
+              >
+                {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{saving ? 'Kaydediliyor...' : 'Kaydet'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };
 
 /* ──────────────────────────────────────────────────────────
-   7. QUOTE REQUESTS (CRM INBOX)
+   7. QUOTE REQUESTS (LIVE API CRM INBOX)
 ────────────────────────────────────────────────────────── */
+function extractPhoneFromQuote(q: ApiQuote): string {
+  if (q.phone && q.phone.replace(/\D/g, '').length >= 10) return q.phone;
+  const match = q.message.match(/Telefon:\s*([+\d\s()-]{10,})/i);
+  return match?.[1]?.trim() || '';
+}
+
 export const QuotesCrmTab: React.FC<{
-  state: CmsState;
-  onUpdate: (updater: (prev: CmsState) => CmsState) => void;
-  onToast: (type: 'success' | 'error' | 'info', text: string) => void;
-}> = ({ state, onUpdate, onToast }) => {
+  apiQuotes: ApiQuote[];
+  loading: boolean;
+  error: string | null;
+  onRefresh: () => Promise<void>;
+  onUpdateStatus: (id: number | string, status: string) => Promise<void>;
+  onDeleteQuote: (id: number | string) => Promise<void>;
+}> = ({ apiQuotes, loading, error, onRefresh, onUpdateStatus, onDeleteQuote }) => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('Tümü');
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const availableStatuses = useMemo(() => {
+    const set = new Set<string>(QUOTE_STATUSES);
+    for (const q of apiQuotes) {
+      if (q.status) set.add(q.status);
+    }
+    return Array.from(set);
+  }, [apiQuotes]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return state.quotes.filter((item) => {
+    return apiQuotes.filter((item) => {
       const matchesStatus = statusFilter === 'Tümü' || item.status === statusFilter;
       const matchesSearch =
         !q ||
         item.name.toLowerCase().includes(q) ||
-        item.phone.toLowerCase().includes(q) ||
-        item.projectType.toLowerCase().includes(q) ||
-        item.notes.toLowerCase().includes(q);
+        item.email.toLowerCase().includes(q) ||
+        (item.phone || '').toLowerCase().includes(q) ||
+        item.serviceType.toLowerCase().includes(q) ||
+        item.message.toLowerCase().includes(q);
       return matchesStatus && matchesSearch;
     });
-  }, [state.quotes, search, statusFilter]);
+  }, [apiQuotes, search, statusFilter]);
+
+  const handleStatusChange = async (id: number | string, nextStatus: string) => {
+    setBusyId(`status-${id}`);
+    try {
+      await onUpdateStatus(id, nextStatus);
+    } catch {
+      // Toast handled by caller
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDelete = async (id: number | string) => {
+    setBusyId(`del-${id}`);
+    try {
+      await onDeleteQuote(id);
+    } catch {
+      // Toast handled by caller
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -780,7 +1055,7 @@ export const QuotesCrmTab: React.FC<{
             className={`${inputCls} pl-9`}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="İsim, telefon, proje veya notlarda ara..."
+            placeholder="İsim, e-posta, telefon, hizmet veya mesajda ara..."
           />
         </div>
         <select
@@ -789,26 +1064,51 @@ export const QuotesCrmTab: React.FC<{
           onChange={(e) => setStatusFilter(e.target.value)}
         >
           <option value="Tümü">Tüm Durumlar</option>
-          {QUOTE_STATUSES.map((st) => (
+          {availableStatuses.map((st) => (
             <option key={st} value={st}>
               {st}
             </option>
           ))}
         </select>
+        <button
+          type="button"
+          onClick={() => void onRefresh()}
+          disabled={loading}
+          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 shrink-0 cursor-pointer"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <span>Yenile</span>
+        </button>
       </div>
 
-      {filtered.length === 0 ? (
+      {error && (
+        <div className="p-3.5 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-xs font-medium text-red-700 dark:text-red-300">
+          {error}
+        </div>
+      )}
+
+      {loading && apiQuotes.length === 0 ? (
+        <div className="p-12 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-center text-sm text-slate-500 dark:text-slate-400 inline-flex items-center justify-center gap-2 w-full">
+          <Loader2 className="w-4 h-4 animate-spin text-orange-500" />
+          <span>Teklif talepleri yükleniyor...</span>
+        </div>
+      ) : filtered.length === 0 ? (
         <div className="p-12 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-center text-sm text-slate-500 dark:text-slate-400">
           Filtrelere uygun teklif talebi bulunamadı.
         </div>
       ) : (
         <div className="space-y-3">
           {filtered.map((q) => {
-            const waMsg = `Merhaba ${q.name}, Apeix (apeix.com.tr) üzerinden "${q.projectType}" talebinizi aldık. Detayları konuşmak için uygun olduğunuzda dönüş yapabilirsiniz.`;
-            const waUrl = buildWhatsAppUrl(q.phone, waMsg);
+            const phone = extractPhoneFromQuote(q);
+            const waMsg = `Merhaba ${q.name}, Apeix (apeix.com.tr) üzerinden "${q.serviceType}" talebinizi aldık. Detayları konuşmak için uygun olduğunuzda dönüş yapabilirsiniz.`;
+            const waUrl = phone ? buildWhatsAppUrl(phone, waMsg) : null;
+            const statusOptions = availableStatuses.includes(q.status)
+              ? availableStatuses
+              : [q.status, ...availableStatuses];
+
             return (
               <div
-                key={q.id}
+                key={String(q.id)}
                 className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3"
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
@@ -817,13 +1117,18 @@ export const QuotesCrmTab: React.FC<{
                       <h4 className="font-display text-base font-bold text-slate-900 dark:text-white">
                         {q.name}
                       </h4>
-                      <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                        {q.phone}
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
+                        {q.email}
                       </span>
+                      {phone && (
+                        <span className="text-xs font-mono tabular-nums text-slate-400">
+                          · {phone}
+                        </span>
+                      )}
                     </div>
                     <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                       <span className="font-semibold text-orange-600 dark:text-orange-400">
-                        {q.projectType}
+                        {q.serviceType}
                       </span>
                       <span className="mx-1.5">·</span>
                       <span className="tabular-nums">{formatTurkishDate(q.createdAt)}</span>
@@ -833,21 +1138,12 @@ export const QuotesCrmTab: React.FC<{
                   <div className="flex items-center gap-2 shrink-0">
                     <select
                       aria-label="Talep durumu"
+                      disabled={busyId === `status-${q.id}`}
                       value={q.status}
-                      onChange={(e) => {
-                        onUpdate((prev) => ({
-                          ...prev,
-                          quotes: prev.quotes.map((item) =>
-                            item.id === q.id
-                              ? { ...item, status: e.target.value as QuoteStatus }
-                              : item
-                          ),
-                        }));
-                        onToast('success', 'Talep durumu güncellendi.');
-                      }}
-                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-semibold text-slate-800 dark:text-slate-100"
+                      onChange={(e) => void handleStatusChange(q.id, e.target.value)}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-semibold text-slate-800 dark:text-slate-100 disabled:opacity-60"
                     >
-                      {QUOTE_STATUSES.map((st) => (
+                      {statusOptions.map((st) => (
                         <option key={st} value={st}>
                           {st}
                         </option>
@@ -856,35 +1152,45 @@ export const QuotesCrmTab: React.FC<{
                   </div>
                 </div>
 
-                {q.notes && (
-                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-950/70 p-3 rounded-lg">
-                    {q.notes}
+                {q.message && (
+                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line bg-slate-50 dark:bg-slate-950/70 p-3 rounded-lg">
+                    {q.message}
                   </p>
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <a
-                    href={waUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    <span>WhatsApp ile Yanıtla</span>
-                  </a>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {waUrl && (
+                      <a
+                        href={waUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>WhatsApp ile Yanıtla</span>
+                      </a>
+                    )}
+                    <a
+                      href={`mailto:${q.email}?subject=${encodeURIComponent(`Apeix Teklif Yanıtı: ${q.serviceType}`)}`}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold transition-colors"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>E-Posta Gönder</span>
+                    </a>
+                  </div>
 
                   <button
                     type="button"
-                    onClick={() => {
-                      onUpdate((prev) => ({
-                        ...prev,
-                        quotes: prev.quotes.filter((item) => item.id !== q.id),
-                      }));
-                      onToast('info', 'Teklif talebi silindi.');
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 text-xs font-semibold hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                    disabled={busyId === `del-${q.id}`}
+                    onClick={() => void handleDelete(q.id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 text-xs font-semibold hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-50 cursor-pointer"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    {busyId === `del-${q.id}` ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-3.5 h-3.5" />
+                    )}
                     <span>Sil</span>
                   </button>
                 </div>
@@ -902,81 +1208,14 @@ export const QuotesCrmTab: React.FC<{
 ────────────────────────────────────────────────────────── */
 export const SettingsTab: React.FC<{
   state: CmsState;
-  authSession: AdminSessionPayload;
-  onAuthUpdated: (next: AdminSessionPayload) => void;
+  authUser: ApiUser;
   onUpdate: (updater: (prev: CmsState) => CmsState) => void;
   onSaveNow: () => void;
   onReplaceState: (next: CmsState) => void;
   onRequestReset: () => void;
   onToast: (type: 'success' | 'error' | 'info', text: string) => void;
-}> = ({ state, authSession, onAuthUpdated, onUpdate, onSaveNow, onReplaceState, onRequestReset, onToast }) => {
+}> = ({ state, authUser, onUpdate, onSaveNow, onReplaceState, onRequestReset, onToast }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newUsername, setNewUsername] = useState(authSession.username);
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [newSecretPath, setNewSecretPath] = useState(authSession.secretPath);
-  const [savingAuth, setSavingAuth] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
-
-  const privateEntryUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/#${authSession.secretPath}`
-      : `/${authSession.secretPath}`;
-
-  const handleCopyPrivateLink = () => {
-    navigator.clipboard?.writeText(privateEntryUrl).catch(() => {});
-    setCopiedLink(true);
-    onToast('success', 'Gizli giriş bağlantısı kopyalandı.');
-    window.setTimeout(() => setCopiedLink(false), 2000);
-  };
-
-  const handleSaveSecurity = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!currentPassword) {
-      onToast('error', 'Değişiklikleri kaydetmek için mevcut şifrenizi girin.');
-      return;
-    }
-    if (newPassword && newPassword.length < 8) {
-      onToast('error', 'Yeni şifre en az 8 karakter olmalıdır.');
-      return;
-    }
-    if (newPassword && newPassword !== confirmPassword) {
-      onToast('error', 'Yeni şifreler birbiriyle eşleşmiyor.');
-      return;
-    }
-
-    setSavingAuth(true);
-    try {
-      const updated = await updateAdminCredentials(authSession.token, {
-        currentPassword,
-        newUsername:
-          !authSession.envControlled && newUsername.trim() !== authSession.username
-            ? newUsername.trim()
-            : undefined,
-        newPassword: !authSession.envControlled && newPassword ? newPassword : undefined,
-        newSecretPath:
-          !authSession.secretPathEnvControlled && newSecretPath.trim() !== authSession.secretPath
-            ? newSecretPath.trim()
-            : undefined,
-      });
-      onAuthUpdated({
-        ...authSession,
-        ...updated,
-      });
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      onToast('success', 'Güvenlik ve oturum bilgileri güncellendi.');
-    } catch (err) {
-      onToast(
-        'error',
-        err instanceof Error ? err.message : 'Bilgiler güncellenirken hata oluştu.'
-      );
-    } finally {
-      setSavingAuth(false);
-    }
-  };
 
   const handleExport = () => {
     const json = exportCmsJson(state);
@@ -1215,6 +1454,28 @@ export const SettingsTab: React.FC<{
             />
           </div>
           <div>
+            <label className={labelCls}>E-Posta Etiketi</label>
+            <input
+              type="text"
+              className={inputCls}
+              value={state.form.emailLabel || 'E-Posta Adresiniz'}
+              onChange={(e) =>
+                onUpdate((p) => ({ ...p, form: { ...p.form, emailLabel: e.target.value } }))
+              }
+            />
+          </div>
+          <div>
+            <label className={labelCls}>E-Posta Yer Tutucu</label>
+            <input
+              type="text"
+              className={inputCls}
+              value={state.form.emailPlaceholder || 'ornek@firma.com.tr'}
+              onChange={(e) =>
+                onUpdate((p) => ({ ...p, form: { ...p.form, emailPlaceholder: e.target.value } }))
+              }
+            />
+          </div>
+          <div>
             <label className={labelCls}>Proje Türü Etiketi</label>
             <input
               type="text"
@@ -1328,124 +1589,40 @@ export const SettingsTab: React.FC<{
         </div>
       </div>
 
-      {/* Private Entry Link & Credentials */}
-      <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-5">
+      {/* Active Backend Session Info */}
+      <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h3 className="font-display text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-orange-500" />
-              <span>Gizli Panel Bağlantısı &amp; Oturum Bilgileri</span>
+              <ShieldCheck className="w-4 h-4 text-orange-500" />
+              <span>Aktif Oturum &amp; API Bağlantısı</span>
             </h3>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Yönetim paneli ana sayfada gizlidir; yalnızca aşağıdaki özel link ile erişilebilir.
+              Kimlik doğrulama ve hizmet/teklif işlemleri güvenli JWT ile <span className="font-mono">https://api.apeix.com.tr</span> üzerinden çalışır.
             </p>
           </div>
         </div>
 
-        {/* Copyable Private Link Box */}
-        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Link2 className="w-4 h-4 text-orange-500 shrink-0" />
-            <span className="font-mono text-xs text-slate-800 dark:text-slate-200 truncate">
-              {privateEntryUrl}
-            </span>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+            <div className="text-slate-400">Ad Soyad</div>
+            <div className="mt-1 font-semibold text-slate-900 dark:text-white truncate">
+              {authUser.name || '—'}
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={handleCopyPrivateLink}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-orange-500 text-white text-xs font-semibold hover:bg-orange-500 dark:hover:bg-orange-600 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copiedLink ? 'Kopyalandı' : 'Linki Kopyala'}</span>
-          </button>
+          <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+            <div className="text-slate-400">E-Posta</div>
+            <div className="mt-1 font-semibold text-slate-900 dark:text-white truncate">
+              {authUser.email}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+            <div className="text-slate-400">Yetki Rolü</div>
+            <div className="mt-1 font-semibold text-orange-600 dark:text-orange-400 uppercase">
+              {authUser.role || 'admin'}
+            </div>
+          </div>
         </div>
-
-        <form onSubmit={handleSaveSecurity} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className={labelCls}>Gizli Link Anahtarı</label>
-              <input
-                type="text"
-                disabled={authSession.secretPathEnvControlled}
-                className={`${inputCls} font-mono text-xs disabled:opacity-60`}
-                value={newSecretPath}
-                onChange={(e) => setNewSecretPath(e.target.value)}
-                placeholder="ozel-panel-9482"
-              />
-            </div>
-            <div>
-              <label className={labelCls}>Kullanıcı Adı / E-posta</label>
-              <input
-                type="text"
-                disabled={authSession.envControlled}
-                className={`${inputCls} disabled:opacity-60`}
-                value={newUsername}
-                onChange={(e) => setNewUsername(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className={labelCls}>Yeni Şifre (isteğe bağlı)</label>
-              <input
-                type="password"
-                disabled={authSession.envControlled}
-                autoComplete="new-password"
-                className={`${inputCls} disabled:opacity-60`}
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="En az 8 karakter"
-              />
-            </div>
-            <div>
-              <label className={labelCls}>Yeni Şifre Tekrar</label>
-              <input
-                type="password"
-                disabled={authSession.envControlled}
-                autoComplete="new-password"
-                className={`${inputCls} disabled:opacity-60`}
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Şifreyi tekrar girin"
-              />
-            </div>
-          </div>
-
-          {authSession.envControlled && authSession.secretPathEnvControlled ? (
-            <p className="text-xs font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-lg px-3.5 py-2.5">
-              Gizli link, kullanıcı adı ve şifre sunucu ortam değişkenleri (<strong>Settings → Secrets</strong> / Coolify <strong>Environment Variables</strong>) ile yönetildiği için bu kart salt okunurdur. Değişiklikleri oradan yapıp yeniden başlatabilirsiniz.
-            </p>
-          ) : (
-            <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-                <div>
-                  <label className={labelCls}>Mevcut Şifreniz (Onay için gerekli)</label>
-                  <input
-                    type="password"
-                    autoComplete="current-password"
-                    className={inputCls}
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="••••••••"
-                  />
-                </div>
-                <div className="flex sm:justify-end">
-                  <button
-                    type="submit"
-                    disabled={savingAuth}
-                    className="w-full sm:w-auto px-5 py-2.5 rounded-lg bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer"
-                  >
-                    {savingAuth ? 'Kaydediliyor...' : 'Giriş Bilgilerini Güncelle'}
-                  </button>
-                </div>
-              </div>
-
-              {(authSession.envControlled || authSession.secretPathEnvControlled) && (
-                <p className="text-[11px] text-amber-600 dark:text-amber-400">
-                  Not: Sunucu ortam değişkenleri ile tanımlanan alanlar güvenlik gereği yalnızca sunucu Secrets panelinden değiştirilebilir.
-                </p>
-              )}
-            </>
-          )}
-        </form>
       </div>
 
       {/* System & Backup */}

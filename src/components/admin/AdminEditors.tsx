@@ -17,6 +17,7 @@ import {
   type SlideItem,
   type StatItem,
 } from '../../types/cms';
+import { formatServicePrice, type ApiQuote, type ApiService } from '../../services/apeixApi';
 import { formatTurkishDate } from '../../utils/imageFallback';
 import { SmartImage } from '../SmartImage';
 import { ImageField } from './ImageField';
@@ -49,17 +50,23 @@ function moveItem<T>(arr: T[], index: number, delta: number): T[] {
 ────────────────────────────────────────────────────────── */
 export const OverviewTab: React.FC<{
   state: CmsState;
+  apiServices: ApiService[];
+  apiQuotes: ApiQuote[];
   onNavigate: (section: AdminSection) => void;
-}> = ({ state, onNavigate }) => {
+}> = ({ state, apiServices, apiQuotes, onNavigate }) => {
   const activeProjects = state.projects.filter((p) => p.visible).length;
   const activeSlides = state.slides.filter((s) => s.active).length;
-  const unreadQuotes = state.quotes.filter((q) => q.status === 'Yeni').length;
+  const activeServices = apiServices.filter((s) => s.isActive !== false).length;
+  const unreadQuotes = apiQuotes.filter((q) => {
+    const st = q.status.toLocaleLowerCase('tr-TR');
+    return st === 'yeni' || st === 'new' || st === 'pending' || st === 'beklemede';
+  }).length;
 
   const kpis = [
     { label: 'Aktif Proje', value: activeProjects, total: `/ ${state.projects.length}`, tab: 'projects' as AdminSection },
-    { label: 'Aktif Slider Görseli', value: activeSlides, total: `/ ${state.slides.length}`, tab: 'slider' as AdminSection },
-    { label: 'Okunmamış Teklif Talebi', value: unreadQuotes, total: `/ ${state.quotes.length} toplam`, tab: 'quotes' as AdminSection },
-    { label: 'Canlı Demo Tıklaması', value: state.analytics.demoClicks, total: 'oturum & geçmiş', tab: 'projects' as AdminSection },
+    { label: 'Aktif Hizmet Paketi', value: activeServices, total: `/ ${apiServices.length} (API)`, tab: 'services' as AdminSection },
+    { label: 'Okunmamış Teklif Talebi', value: unreadQuotes, total: `/ ${apiQuotes.length} toplam`, tab: 'quotes' as AdminSection },
+    { label: 'Aktif Slider / Demo Tık', value: activeSlides, total: `${state.analytics.demoClicks} demo tıklaması`, tab: 'slider' as AdminSection },
   ];
 
   return (
@@ -100,49 +107,87 @@ export const OverviewTab: React.FC<{
           </button>
         </div>
 
-        {state.quotes.length === 0 ? (
+        {apiQuotes.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
             Henüz teklif talebi bulunmuyor.
           </div>
         ) : (
           <div className="divide-y divide-slate-200 dark:divide-slate-800">
-            {state.quotes.slice(0, 5).map((q) => (
-              <div
-                key={q.id}
-                className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
-                    <span>{q.name}</span>
-                    <span className="text-xs font-normal text-slate-400 tabular-nums">
-                      · {q.phone}
+            {apiQuotes.slice(0, 5).map((q) => {
+              const lowerSt = q.status.toLocaleLowerCase('tr-TR');
+              const isNew = lowerSt === 'yeni' || lowerSt === 'new' || lowerSt === 'pending' || lowerSt === 'beklemede';
+              const isDone = lowerSt === 'tamamlandı' || lowerSt === 'completed' || lowerSt === 'onaylandı' || lowerSt === 'approved';
+              return (
+                <div
+                  key={String(q.id)}
+                  className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center flex-wrap gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+                      <span>{q.name}</span>
+                      <span className="text-xs font-normal text-slate-400">
+                        · {q.email}
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                      {q.serviceType}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 text-xs shrink-0">
+                    <span className="text-slate-400 tabular-nums">
+                      {formatTurkishDate(q.createdAt)}
+                    </span>
+                    <span
+                      className={`font-semibold ${
+                        isNew
+                          ? 'text-orange-600 dark:text-orange-400'
+                          : isDone
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {q.status}
                     </span>
                   </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                    {q.projectType}
-                  </div>
                 </div>
-                <div className="flex items-center gap-3 text-xs shrink-0">
-                  <span className="text-slate-400 tabular-nums">
-                    {formatTurkishDate(q.createdAt)}
-                  </span>
-                  <span
-                    className={`font-semibold ${
-                      q.status === 'Yeni'
-                        ? 'text-orange-600 dark:text-orange-400'
-                        : q.status === 'Tamamlandı'
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    {q.status}
-                  </span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
+
+      {/* Quick Service Package Snapshot */}
+      {apiServices.length > 0 && (
+        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+            <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+              Canlı Hizmet Paketleri
+            </h3>
+            <button
+              type="button"
+              onClick={() => onNavigate('services')}
+              className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline cursor-pointer"
+            >
+              Paketleri Yönet
+            </button>
+          </div>
+          <div className="divide-y divide-slate-200 dark:divide-slate-800">
+            {apiServices.slice(0, 4).map((srv) => (
+              <div
+                key={srv.id}
+                className="px-5 py-3 flex items-center justify-between gap-3 text-sm"
+              >
+                <span className="font-semibold text-slate-900 dark:text-white truncate">
+                  {srv.title}
+                </span>
+                <span className="font-display font-bold text-orange-600 dark:text-orange-400 tabular-nums shrink-0">
+                  {formatServicePrice(srv.price)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Quick Shortcuts */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

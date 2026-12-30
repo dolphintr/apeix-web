@@ -114,6 +114,8 @@ export interface FormConfig {
   subtitle: string;
   nameLabel: string;
   namePlaceholder: string;
+  emailLabel?: string;
+  emailPlaceholder?: string;
   phoneLabel: string;
   phonePlaceholder: string;
   projectTypeLabel: string;
