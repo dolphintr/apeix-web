@@ -115,11 +115,37 @@ function mergeWithDefaults(partial: Partial<CmsState>): CmsState {
   };
 }
 
-export function loadTheme(): 'light' | 'dark' {
+export function getSavedThemePreference(): 'light' | 'dark' | null {
   try {
-    return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light';
+    const saved = localStorage.getItem(THEME_KEY);
+    return saved === 'dark' || saved === 'light' ? saved : null;
   } catch {
-    return 'light';
+    return null;
+  }
+}
+
+export function loadTheme(): 'light' | 'dark' {
+  const saved = getSavedThemePreference();
+  if (saved) return saved;
+  try {
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches
+    ) {
+      return 'dark';
+    }
+  } catch {
+    // ignore matchMedia errors
+  }
+  return 'light';
+}
+
+export function applyThemeClass(theme: 'light' | 'dark'): void {
+  if (theme === 'dark') {
+    document.documentElement.classList.add('dark');
+  } else {
+    document.documentElement.classList.remove('dark');
   }
 }
 
@@ -129,11 +155,7 @@ export function saveTheme(theme: 'light' | 'dark'): void {
   } catch {
     // ignore storage errors
   }
-  if (theme === 'dark') {
-    document.documentElement.classList.add('dark');
-  } else {
-    document.documentElement.classList.remove('dark');
-  }
+  applyThemeClass(theme);
 }
 
 export function createQuoteRecord(payload: {

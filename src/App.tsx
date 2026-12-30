@@ -34,6 +34,8 @@ import {
   type ApiUser,
 } from './services/apeixApi';
 import {
+  applyThemeClass,
+  getSavedThemePreference,
   incrementDemoAnalytics,
   loadCmsState,
   loadTheme,
@@ -123,10 +125,23 @@ export default function App() {
     [pushToast]
   );
 
-  // Sync theme to <html class="dark"> and localStorage
+  // Sync theme class to <html class="dark"> without forcing a manual override
   useEffect(() => {
-    saveTheme(theme);
+    applyThemeClass(theme);
   }, [theme]);
+
+  // Follow browser/OS dark mode changes live when the user hasn't manually chosen a theme
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleChange = (e: MediaQueryListEvent) => {
+      if (getSavedThemePreference() === null) {
+        setTheme(e.matches ? 'dark' : 'light');
+      }
+    };
+    media.addEventListener('change', handleChange);
+    return () => media.removeEventListener('change', handleChange);
+  }, []);
 
   // Fetch public Hizmet Paketleri from live API
   const loadPublicServices = useCallback(async () => {
@@ -375,7 +390,11 @@ export default function App() {
   );
 
   const handleToggleTheme = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+    setTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      saveTheme(next);
+      return next;
+    });
   };
 
   const handleOpenDemo = (demoType: DemoType, title?: string) => {

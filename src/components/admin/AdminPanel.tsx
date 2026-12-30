@@ -14,7 +14,6 @@ import {
   Moon,
   Palette,
   RefreshCw,
-  Save,
   Settings,
   Sun,
   X,
@@ -369,16 +368,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             >
               {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={onSaveNow}
-                className="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
-              >
-                <Save className="w-3.5 h-3.5 text-orange-500" />
-                <span className="hidden sm:inline">Kaydet</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={onClose}
