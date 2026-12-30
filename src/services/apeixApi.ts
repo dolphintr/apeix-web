@@ -119,7 +119,30 @@ export interface ApiUser {
   id?: number | string;
   name?: string;
   email: string;
+  phone?: string;
+  company?: string;
   role?: string;
+  isActive?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ApiUpdateProfilePayload {
+  name: string;
+  email: string;
+  phone?: string;
+  company?: string;
+  currentPassword?: string;
+  newPassword?: string;
+}
+
+export interface ApiAdminUpdateUserPayload {
+  name: string;
+  email: string;
+  phone?: string;
+  company?: string;
+  role: 'CUSTOMER' | 'ADMIN' | string;
+  password?: string;
 }
 
 export interface ApiAuthResult {
@@ -240,6 +263,7 @@ function unwrapArray<T>(payload: unknown): T[] {
     if (Array.isArray(obj.categories)) return obj.categories as T[];
     if (Array.isArray(obj.workSteps)) return obj.workSteps as T[];
     if (Array.isArray(obj.steps)) return obj.steps as T[];
+    if (Array.isArray(obj.users)) return obj.users as T[];
   }
   return [];
 }
@@ -454,15 +478,24 @@ function extractAuthResult(res: unknown, fallbackEmail: string): ApiAuthResult {
       ? (root.user as Record<string, unknown>)
       : data;
 
-  const user: ApiUser = {
-    id: (rawUser.id as number | string) ?? undefined,
-    name: typeof rawUser.name === 'string' ? rawUser.name : undefined,
-    email: typeof rawUser.email === 'string' ? rawUser.email : fallbackEmail,
-    role: typeof rawUser.role === 'string' ? rawUser.role : undefined,
-  };
+  const user = normalizeUser(rawUser, fallbackEmail);
 
   saveStoredAuth(token, user);
   return { token, user };
+}
+
+function normalizeUser(raw: Record<string, unknown>, fallbackEmail = ''): ApiUser {
+  return {
+    id: (raw.id as number | string) ?? undefined,
+    name: typeof raw.name === 'string' ? raw.name : undefined,
+    email: typeof raw.email === 'string' ? raw.email : fallbackEmail,
+    phone: typeof raw.phone === 'string' ? raw.phone : undefined,
+    company: typeof raw.company === 'string' ? raw.company : undefined,
+    role: typeof raw.role === 'string' ? raw.role : undefined,
+    isActive: raw.isActive === undefined ? undefined : Boolean(raw.isActive),
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : undefined,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
+  };
 }
 
 export async function loginWithApi(email: string, password: string): Promise<ApiAuthResult> {
@@ -495,12 +528,122 @@ export async function fetchMeWithApi(token: string): Promise<ApiUser> {
       ? (root.data as Record<string, unknown>)
       : root;
 
-  return {
-    id: (raw.id as number | string) ?? undefined,
-    name: typeof raw.name === 'string' ? raw.name : undefined,
-    email: typeof raw.email === 'string' ? raw.email : '',
-    role: typeof raw.role === 'string' ? raw.role : undefined,
+  return normalizeUser(raw);
+}
+
+export async function updateProfileWithApi(
+  token: string,
+  payload: ApiUpdateProfilePayload
+): Promise<ApiAuthResult> {
+  const bodyPayload: Record<string, string> = {
+    name: payload.name.trim(),
+    email: payload.email.trim(),
+    phone: (payload.phone ?? '').trim(),
+    company: (payload.company ?? '').trim(),
   };
+
+  if (payload.currentPassword && payload.newPassword) {
+    bodyPayload.currentPassword = payload.currentPassword;
+    bodyPayload.newPassword = payload.newPassword;
+  }
+
+  const res = await requestJson<unknown>(
+    '/api/auth/profile',
+    {
+      method: 'PUT',
+      body: JSON.stringify(bodyPayload),
+    },
+    token
+  );
+
+  const root = (res && typeof res === 'object' ? res : {}) as Record<string, unknown>;
+  const data =
+    root.data && typeof root.data === 'object' ? (root.data as Record<string, unknown>) : root;
+
+  const nextToken =
+    typeof data.token === 'string' && data.token
+      ? data.token
+      : typeof data.accessToken === 'string' && data.accessToken
+      ? data.accessToken
+      : typeof root.token === 'string' && root.token
+      ? root.token
+      : token;
+
+  const rawUser =
+    data.user && typeof data.user === 'object'
+      ? (data.user as Record<string, unknown>)
+      : root.user && typeof root.user === 'object'
+      ? (root.user as Record<string, unknown>)
+      : data;
+
+  const user = normalizeUser(rawUser, payload.email.trim());
+  const mergedUser: ApiUser = {
+    ...user,
+    name: user.name ?? payload.name.trim(),
+    email: user.email || payload.email.trim(),
+    phone: user.phone !== undefined ? user.phone : (payload.phone ?? '').trim(),
+    company: user.company !== undefined ? user.company : (payload.company ?? '').trim(),
+  };
+
+  saveStoredAuth(nextToken, mergedUser);
+  return { token: nextToken, user: mergedUser };
+}
+
+export async function fetchAdminUsers(token: string): Promise<ApiUser[]> {
+  const res = await requestJson<unknown>('/api/admin/users', { method: 'GET' }, token);
+  return unwrapArray<Record<string, unknown>>(res).map((raw) => normalizeUser(raw));
+}
+
+export async function updateAdminUser(
+  token: string,
+  id: number | string,
+  payload: ApiAdminUpdateUserPayload
+): Promise<ApiUser> {
+  const bodyPayload: Record<string, string> = {
+    name: payload.name.trim(),
+    email: payload.email.trim(),
+    phone: (payload.phone ?? '').trim(),
+    company: (payload.company ?? '').trim(),
+    role: payload.role,
+  };
+
+  if (payload.password && payload.password.trim().length > 0) {
+    bodyPayload.password = payload.password;
+  }
+
+  const res = await requestJson<unknown>(
+    `/api/admin/users/${encodeURIComponent(String(id))}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(bodyPayload),
+    },
+    token
+  );
+  const root = (res && typeof res === 'object' ? res : {}) as Record<string, unknown>;
+  const raw =
+    root.user && typeof root.user === 'object'
+      ? (root.user as Record<string, unknown>)
+      : root.data && typeof root.data === 'object'
+      ? (root.data as Record<string, unknown>)
+      : root;
+  const user = normalizeUser(raw, payload.email.trim());
+  return {
+    ...user,
+    id: user.id ?? id,
+    name: user.name ?? payload.name.trim(),
+    email: user.email || payload.email.trim(),
+    phone: user.phone !== undefined ? user.phone : (payload.phone ?? '').trim(),
+    company: user.company !== undefined ? user.company : (payload.company ?? '').trim(),
+    role: user.role || payload.role,
+  };
+}
+
+export async function deleteAdminUser(token: string, id: number | string): Promise<void> {
+  await requestJson<unknown>(
+    `/api/admin/users/${encodeURIComponent(String(id))}`,
+    { method: 'DELETE' },
+    token
+  );
 }
 
 /* ── Customer Quotes (JWT Bearer) ── */

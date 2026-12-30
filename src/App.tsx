@@ -984,6 +984,29 @@ export default function App() {
           onUpdateWorkStep={handleUpdateWorkStep}
           onDeleteWorkStep={handleDeleteWorkStep}
           onUnauthorized={() => clearPanelSession(true)}
+          onAuthUpdated={(result: ApiAuthResult) => {
+            setJwtToken(result.token);
+            setAuthUser(result.user);
+            saveStoredAuth(result.token, result.user);
+            if (result.user.role) {
+              setIsAdmin(!isExplicitCustomerRole(result.user.role));
+            }
+          }}
+          onRefreshMe={async () => {
+            try {
+              const fresh = await fetchMeWithApi(jwtToken);
+              const merged = { ...authUser, ...fresh, email: fresh.email || authUser.email };
+              setAuthUser(merged);
+              saveStoredAuth(jwtToken, merged);
+              return merged;
+            } catch (err) {
+              if (err instanceof ApiError && err.status === 401) {
+                clearPanelSession(true);
+                return null;
+              }
+              throw err;
+            }
+          }}
           onRefreshAdminQuotes={async () => {
             await loadAdminQuotes(jwtToken);
           }}

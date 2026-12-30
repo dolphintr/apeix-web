@@ -18,9 +18,11 @@ import {
   Settings,
   Sun,
   Tag,
+  UserCog,
   X,
 } from 'lucide-react';
 import type {
+  ApiAuthResult,
   ApiDemo,
   ApiDemoCategory,
   ApiDemoCategoryPayload,
@@ -36,6 +38,7 @@ import type { CmsState } from '../../types/cms';
 import { buildWhatsAppUrl, formatTurkishDate } from '../../utils/imageFallback';
 import { AdminDemoCategoriesTab } from './AdminDemoCategoriesTab';
 import { AdminDemosTab } from './AdminDemosTab';
+import { AdminProfileTab } from './AdminProfileTab';
 import {
   BrandHeaderTab,
   HeroStatsTab,
@@ -91,6 +94,8 @@ interface AdminPanelProps {
   onUpdateWorkStep: (id: number, payload: ApiWorkStepPayload) => Promise<void>;
   onDeleteWorkStep: (id: number) => Promise<void>;
   onUnauthorized: () => void;
+  onAuthUpdated: (result: ApiAuthResult) => void;
+  onRefreshMe: () => Promise<ApiUser | null>;
   onRefreshAdminQuotes: () => Promise<void>;
   onUpdateQuoteStatus: (id: number | string, status: string) => Promise<void>;
   onDeleteQuote: (id: number | string) => Promise<void>;
@@ -113,6 +118,7 @@ const NAV_ITEMS: { id: AdminSection; label: string; icon: React.ReactNode }[] = 
   { id: 'demos', label: 'Demolar', icon: <MonitorPlay className="w-4 h-4" /> },
   { id: 'services', label: 'Hizmetler & Süreç', icon: <Layers className="w-4 h-4" /> },
   { id: 'quotes', label: 'Teklif Talepleri (CRM)', icon: <Inbox className="w-4 h-4" /> },
+  { id: 'profile', label: 'Profil & Kullanıcılar', icon: <UserCog className="w-4 h-4" /> },
   { id: 'settings', label: 'Form, Footer & Sistem', icon: <Settings className="w-4 h-4" /> },
 ];
 
@@ -158,6 +164,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onUpdateWorkStep,
   onDeleteWorkStep,
   onUnauthorized,
+  onAuthUpdated,
+  onRefreshMe,
   onRefreshAdminQuotes,
   onUpdateQuoteStatus,
   onDeleteQuote,
@@ -188,6 +196,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   }).length;
   const activeMeta = isAdmin
     ? NAV_ITEMS.find((i) => i.id === section) || NAV_ITEMS[0]
+    : section === 'profile'
+    ? { id: 'profile' as AdminSection, label: 'Profil Bilgilerim', icon: <UserCog className="w-4 h-4" /> }
     : { id: 'quotes' as AdminSection, label: 'Tekliflerim', icon: <Inbox className="w-4 h-4" /> };
 
   const renderSidebarContent = () => (
@@ -308,30 +318,69 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             );
           })
         ) : (
-          <button
-            type="button"
-            className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-lg text-sm font-medium bg-orange-500 text-white cursor-pointer"
-          >
-            <span className="flex items-center gap-2.5 min-w-0 truncate">
-              <Inbox className="w-4 h-4" />
-              <span className="truncate">Tekliflerim</span>
-            </span>
-            {myQuotes.length > 0 && (
-              <span className="tabular-nums text-[11px] font-bold px-1.5 py-0.5 rounded bg-white/20 text-white">
-                {myQuotes.length}
+          <div className="space-y-1">
+            <button
+              type="button"
+              onClick={() => {
+                setSection('quotes');
+                setSidebarOpen(false);
+              }}
+              className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+                section !== 'profile'
+                  ? 'bg-orange-500 text-white'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0 truncate">
+                <Inbox className="w-4 h-4" />
+                <span className="truncate">Tekliflerim</span>
               </span>
-            )}
-          </button>
+              {myQuotes.length > 0 && (
+                <span
+                  className={`tabular-nums text-[11px] font-bold px-1.5 py-0.5 rounded ${
+                    section !== 'profile'
+                      ? 'bg-white/20 text-white'
+                      : 'text-orange-600 dark:text-orange-400'
+                  }`}
+                >
+                  {myQuotes.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSection('profile');
+                setSidebarOpen(false);
+              }}
+              className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+                section === 'profile'
+                  ? 'bg-orange-500 text-white'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+              }`}
+            >
+              <UserCog className="w-4 h-4 shrink-0" />
+              <span className="truncate">Profil Bilgilerim</span>
+            </button>
+          </div>
         )}
       </nav>
 
       <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-        <div className="px-1 text-xs text-slate-500 dark:text-slate-400 truncate">
+        <button
+          type="button"
+          onClick={() => {
+            setSection('profile');
+            setSidebarOpen(false);
+          }}
+          className="w-full px-1 py-0.5 text-left text-xs text-slate-500 dark:text-slate-400 hover:text-orange-600 dark:hover:text-orange-400 transition-colors truncate cursor-pointer"
+          title="Profil bilgilerini düzenle"
+        >
           Oturum:{' '}
           <span className="font-semibold text-slate-800 dark:text-slate-200">
             {authUser.name || authUser.email}
           </span>
-        </div>
+        </button>
         <button
           type="button"
           onClick={onClose}
@@ -511,7 +560,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <div className="max-w-5xl mx-auto">
             {!isAdmin ? (
-              renderCustomerQuotes()
+              section === 'profile' ? (
+                <AdminProfileTab
+                  jwtToken={jwtToken}
+                  authUser={authUser}
+                  isAdmin={false}
+                  onAuthUpdated={onAuthUpdated}
+                  onRefreshMe={onRefreshMe}
+                  onUnauthorized={onUnauthorized}
+                  onToast={onToast}
+                />
+              ) : (
+                renderCustomerQuotes()
+              )
             ) : (
               <>
                 {section === 'overview' && (
@@ -591,6 +652,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     onRefresh={onRefreshAdminQuotes}
                     onUpdateStatus={onUpdateQuoteStatus}
                     onDeleteQuote={onDeleteQuote}
+                  />
+                )}
+                {section === 'profile' && (
+                  <AdminProfileTab
+                    jwtToken={jwtToken}
+                    authUser={authUser}
+                    isAdmin
+                    onAuthUpdated={onAuthUpdated}
+                    onRefreshMe={onRefreshMe}
+                    onUnauthorized={onUnauthorized}
+                    onToast={onToast}
                   />
                 )}
                 {section === 'settings' && (

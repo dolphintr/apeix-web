@@ -31,6 +31,7 @@ export type AdminSection =
   | 'demos'
   | 'services'
   | 'quotes'
+  | 'profile'
   | 'settings';
 
 const inputCls =
