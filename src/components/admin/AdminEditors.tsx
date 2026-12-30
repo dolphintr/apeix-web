@@ -17,7 +17,7 @@ import {
   type SlideItem,
   type StatItem,
 } from '../../types/cms';
-import { formatServicePrice, type ApiQuote, type ApiService } from '../../services/apeixApi';
+import { formatServicePrice, type ApiDemo, type ApiQuote, type ApiService } from '../../services/apeixApi';
 import { formatTurkishDate } from '../../utils/imageFallback';
 import { SmartImage } from '../SmartImage';
 import { ImageField } from './ImageField';
@@ -27,7 +27,7 @@ export type AdminSection =
   | 'brand'
   | 'hero'
   | 'slider'
-  | 'projects'
+  | 'demoCategories'
   | 'demos'
   | 'services'
   | 'quotes'
@@ -51,11 +51,12 @@ function moveItem<T>(arr: T[], index: number, delta: number): T[] {
 ────────────────────────────────────────────────────────── */
 export const OverviewTab: React.FC<{
   state: CmsState;
+  apiDemos: ApiDemo[];
   apiServices: ApiService[];
   apiQuotes: ApiQuote[];
   onNavigate: (section: AdminSection) => void;
-}> = ({ state, apiServices, apiQuotes, onNavigate }) => {
-  const activeProjects = state.projects.filter((p) => p.visible).length;
+}> = ({ state, apiDemos, apiServices, apiQuotes, onNavigate }) => {
+  const activeDemos = apiDemos.filter((d) => d.isActive !== false).length;
   const activeSlides = state.slides.filter((s) => s.active).length;
   const activeServices = apiServices.filter((s) => s.isActive !== false).length;
   const unreadQuotes = apiQuotes.filter((q) => {
@@ -64,7 +65,7 @@ export const OverviewTab: React.FC<{
   }).length;
 
   const kpis = [
-    { label: 'Aktif Proje', value: activeProjects, total: `/ ${state.projects.length}`, tab: 'projects' as AdminSection },
+    { label: 'Aktif Demo', value: activeDemos, total: `/ ${apiDemos.length} (API)`, tab: 'demos' as AdminSection },
     { label: 'Aktif Hizmet Paketi', value: activeServices, total: `/ ${apiServices.length} (API)`, tab: 'services' as AdminSection },
     { label: 'Okunmamış Teklif Talebi', value: unreadQuotes, total: `/ ${apiQuotes.length} toplam`, tab: 'quotes' as AdminSection },
     { label: 'Aktif Slider / Demo Tık', value: activeSlides, total: `${state.analytics.demoClicks} demo tıklaması`, tab: 'slider' as AdminSection },
@@ -206,14 +207,14 @@ export const OverviewTab: React.FC<{
         </button>
         <button
           type="button"
-          onClick={() => onNavigate('projects')}
+          onClick={() => onNavigate('demos')}
           className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-orange-400 text-left transition-colors cursor-pointer"
         >
           <div className="font-display text-sm font-bold text-slate-900 dark:text-white">
-            Yeni Proje Ekle
+            Yeni Demo Ekle
           </div>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Kategori oluşturun, portföy kartlarını güncelleyin veya geçici olarak gizleyin.
+            Demo kategorisi oluşturun, canlı demo projeleri ve kapak görsellerini yönetin.
           </p>
         </button>
         <button

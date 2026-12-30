@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Briefcase,
+  ChevronDown,
   ExternalLink,
   Images,
   Inbox,
@@ -17,10 +17,13 @@ import {
   RefreshCw,
   Settings,
   Sun,
+  Tag,
   X,
 } from 'lucide-react';
 import type {
   ApiDemo,
+  ApiDemoCategory,
+  ApiDemoCategoryPayload,
   ApiDemoPayload,
   ApiQuote,
   ApiService,
@@ -29,6 +32,7 @@ import type {
 } from '../../services/apeixApi';
 import type { CmsState } from '../../types/cms';
 import { buildWhatsAppUrl, formatTurkishDate } from '../../utils/imageFallback';
+import { AdminDemoCategoriesTab } from './AdminDemoCategoriesTab';
 import { AdminDemosTab } from './AdminDemosTab';
 import {
   BrandHeaderTab,
@@ -38,7 +42,6 @@ import {
   type AdminSection,
 } from './AdminEditors';
 import {
-  ProjectsCategoriesTab,
   QuotesCrmTab,
   ServicesProcessTab,
   SettingsTab,
@@ -55,6 +58,9 @@ interface AdminPanelProps {
   apiDemos: ApiDemo[];
   adminDemosLoading: boolean;
   adminDemosError: string | null;
+  apiDemoCategories: ApiDemoCategory[];
+  adminDemoCategoriesLoading: boolean;
+  adminDemoCategoriesError: string | null;
   apiQuotes: ApiQuote[];
   adminQuotesLoading: boolean;
   adminQuotesError: string | null;
@@ -67,6 +73,10 @@ interface AdminPanelProps {
   onCreateService: (payload: ApiServicePayload) => Promise<void>;
   onUpdateService: (id: number, payload: ApiServicePayload) => Promise<void>;
   onDeleteService: (id: number) => Promise<void>;
+  onRefreshAdminDemoCategories: () => Promise<void>;
+  onCreateDemoCategory: (payload: ApiDemoCategoryPayload) => Promise<void>;
+  onUpdateDemoCategory: (id: number, payload: ApiDemoCategoryPayload) => Promise<void>;
+  onDeleteDemoCategory: (id: number) => Promise<void>;
   onRefreshAdminDemos: () => Promise<void>;
   onCreateDemo: (payload: ApiDemoPayload) => Promise<void>;
   onUpdateDemo: (id: number, payload: ApiDemoPayload) => Promise<void>;
@@ -90,7 +100,7 @@ const NAV_ITEMS: { id: AdminSection; label: string; icon: React.ReactNode }[] = 
   { id: 'brand', label: 'Marka & Header', icon: <Palette className="w-4 h-4" /> },
   { id: 'hero', label: 'Hero & İstatistikler', icon: <LayoutTemplate className="w-4 h-4" /> },
   { id: 'slider', label: 'Hero Slider Görselleri', icon: <Images className="w-4 h-4" /> },
-  { id: 'projects', label: 'Projeler & Kategoriler', icon: <Briefcase className="w-4 h-4" /> },
+  { id: 'demoCategories', label: 'Demo Kategorileri', icon: <Tag className="w-4 h-4" /> },
   { id: 'demos', label: 'Demolar', icon: <MonitorPlay className="w-4 h-4" /> },
   { id: 'services', label: 'Hizmetler & Süreç', icon: <Layers className="w-4 h-4" /> },
   { id: 'quotes', label: 'Teklif Talepleri (CRM)', icon: <Inbox className="w-4 h-4" /> },
@@ -108,6 +118,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   apiDemos,
   adminDemosLoading,
   adminDemosError,
+  apiDemoCategories,
+  adminDemoCategoriesLoading,
+  adminDemoCategoriesError,
   apiQuotes,
   adminQuotesLoading,
   adminQuotesError,
@@ -120,6 +133,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onCreateService,
   onUpdateService,
   onDeleteService,
+  onRefreshAdminDemoCategories,
+  onCreateDemoCategory,
+  onUpdateDemoCategory,
+  onDeleteDemoCategory,
   onRefreshAdminDemos,
   onCreateDemo,
   onUpdateDemo,
@@ -139,6 +156,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 }) => {
   const [section, setSection] = useState<AdminSection>('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [demosMenuOpen, setDemosMenuOpen] = useState(false);
+
+  const isDemosGroupActive = section === 'demos' || section === 'demoCategories';
+
+  useEffect(() => {
+    if (isDemosGroupActive) {
+      setDemosMenuOpen(true);
+    }
+  }, [isDemosGroupActive]);
 
   const unreadQuotes = apiQuotes.filter((q) => {
     const st = q.status.toLocaleLowerCase('tr-TR');
@@ -166,7 +192,72 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
       <nav className="flex-1 overflow-y-auto p-3 space-y-1">
         {isAdmin ? (
-          NAV_ITEMS.map((item) => {
+          NAV_ITEMS.filter((item) => item.id !== 'demoCategories').map((item) => {
+            if (item.id === 'demos') {
+              const expanded = demosMenuOpen;
+              return (
+                <div key="demos-group" className="space-y-1">
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    onClick={() => setDemosMenuOpen((prev) => !prev)}
+                    className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+                      isDemosGroupActive
+                        ? 'bg-orange-50 dark:bg-orange-500/10 text-orange-700 dark:text-orange-300'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0 truncate">
+                      <MonitorPlay className="w-4 h-4 shrink-0" />
+                      <span className="truncate">Demolar</span>
+                    </span>
+                    <ChevronDown
+                      className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+                        expanded ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {expanded && (
+                    <div className="ml-5 pl-2.5 border-l border-slate-200 dark:border-slate-800 space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSection('demos');
+                          setDemosMenuOpen(true);
+                          setSidebarOpen(false);
+                        }}
+                        className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          section === 'demos'
+                            ? 'bg-orange-500 text-white'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                        }`}
+                      >
+                        <MonitorPlay className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">Demolar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSection('demoCategories');
+                          setDemosMenuOpen(true);
+                          setSidebarOpen(false);
+                        }}
+                        className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          section === 'demoCategories'
+                            ? 'bg-orange-500 text-white'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                        }`}
+                      >
+                        <Tag className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">Demo Kategorileri</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
             const active = item.id === section;
             return (
               <button
@@ -410,6 +501,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 {section === 'overview' && (
                   <OverviewTab
                     state={state}
+                    apiDemos={apiDemos}
                     apiServices={apiServices}
                     apiQuotes={apiQuotes}
                     onNavigate={setSection}
@@ -428,10 +520,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     onToast={onToast}
                   />
                 )}
-                {section === 'projects' && (
-                  <ProjectsCategoriesTab
-                    state={state}
-                    onUpdate={onUpdate}
+                {section === 'demoCategories' && (
+                  <AdminDemoCategoriesTab
+                    categories={apiDemoCategories}
+                    loading={adminDemoCategoriesLoading}
+                    error={adminDemoCategoriesError}
+                    onRefresh={onRefreshAdminDemoCategories}
+                    onCreateCategory={onCreateDemoCategory}
+                    onUpdateCategory={onUpdateDemoCategory}
+                    onDeleteCategory={onDeleteDemoCategory}
                     onToast={onToast}
                   />
                 )}
@@ -439,12 +536,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <AdminDemosTab
                     jwtToken={jwtToken}
                     apiDemos={apiDemos}
+                    categories={apiDemoCategories}
                     loading={adminDemosLoading}
                     error={adminDemosError}
                     onRefresh={onRefreshAdminDemos}
                     onCreateDemo={onCreateDemo}
                     onUpdateDemo={onUpdateDemo}
                     onDeleteDemo={onDeleteDemo}
+                    onOpenCategories={() => setSection('demoCategories')}
                     onUnauthorized={onUnauthorized}
                     onToast={onToast}
                   />

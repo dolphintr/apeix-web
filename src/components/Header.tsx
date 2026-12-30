@@ -1,17 +1,21 @@
 import React, { useState } from 'react';
-import { Menu, Moon, Sun, X } from 'lucide-react';
+import { LayoutDashboard, Menu, Moon, Sun, X } from 'lucide-react';
 import type { BrandConfig } from '../types/cms';
 
 interface HeaderProps {
   brand: BrandConfig;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
+  showAdminButton?: boolean;
+  onOpenAdminPanel?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   brand,
   theme,
   onToggleTheme,
+  showAdminButton = false,
+  onOpenAdminPanel,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -19,7 +23,13 @@ export const Header: React.FC<HeaderProps> = ({
     (item) => item.href === '#demolar' || item.label.toLocaleLowerCase('tr-TR') === 'demolar'
   );
   const effectiveNavItems = hasDemosLink
-    ? brand.navItems
+    ? brand.navItems.filter((item) => item.href !== '#projeler')
+    : brand.navItems.some((item) => item.href === '#projeler')
+    ? brand.navItems.map((item) =>
+        item.href === '#projeler'
+          ? { ...item, label: 'Demolar', href: '#demolar' }
+          : item
+      )
     : [...brand.navItems, { id: 'nav-demos-auto', label: 'Demolar', href: '#demolar' }];
 
   return (
@@ -62,6 +72,17 @@ export const Header: React.FC<HeaderProps> = ({
             {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
 
+          {showAdminButton && onOpenAdminPanel && (
+            <button
+              type="button"
+              onClick={onOpenAdminPanel}
+              className="hidden sm:inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg border border-orange-300 dark:border-orange-500/40 bg-orange-50 dark:bg-orange-500/10 text-orange-700 dark:text-orange-300 hover:bg-orange-100 dark:hover:bg-orange-500/20 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <LayoutDashboard className="w-3.5 h-3.5 shrink-0" />
+              <span>Yönetici Paneli</span>
+            </button>
+          )}
+
           <a
             href={brand.ctaHref}
             className="hidden sm:inline-flex items-center justify-center h-9 px-4 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
@@ -95,7 +116,20 @@ export const Header: React.FC<HeaderProps> = ({
               </a>
             ))}
           </nav>
-          <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+          <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
+            {showAdminButton && onOpenAdminPanel && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  onOpenAdminPanel();
+                }}
+                className="w-full h-11 inline-flex items-center justify-center gap-2 rounded-lg border border-orange-300 dark:border-orange-500/40 bg-orange-50 dark:bg-orange-500/10 text-orange-700 dark:text-orange-300 text-sm font-semibold cursor-pointer"
+              >
+                <LayoutDashboard className="w-4 h-4" />
+                <span>Yönetici Paneli</span>
+              </button>
+            )}
             <a
               href={brand.ctaHref}
               onClick={() => setMobileOpen(false)}

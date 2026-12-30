@@ -4,7 +4,6 @@ import { DemosShowcase } from './components/DemosShowcase';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { HeroSection } from './components/HeroSection';
-import { ProjectShowcase } from './components/ProjectShowcase';
 import { ServicesProcess } from './components/ServicesProcess';
 import { ConfirmDialog, ToastStack, type ToastMessage } from './components/Toast';
 import { AdminLoginView } from './components/admin/AdminLoginView';
@@ -15,15 +14,19 @@ import {
   ApiError,
   clearStoredAuth,
   createAdminDemo,
+  createAdminDemoCategory,
   createAdminService,
   deleteAdminDemo,
+  deleteAdminDemoCategory,
   deleteAdminQuote,
   deleteAdminService,
+  fetchAdminDemoCategories,
   fetchAdminDemos,
   fetchAdminQuotes,
   fetchAdminServices,
   fetchMeWithApi,
   fetchMyQuotes,
+  fetchPublicDemoCategories,
   fetchPublicDemos,
   fetchPublicServices,
   getStoredAuthUser,
@@ -31,10 +34,13 @@ import {
   saveStoredAuth,
   submitPublicQuote,
   updateAdminDemo,
+  updateAdminDemoCategory,
   updateAdminQuoteStatus,
   updateAdminService,
   type ApiAuthResult,
   type ApiDemo,
+  type ApiDemoCategory,
+  type ApiDemoCategoryPayload,
   type ApiDemoPayload,
   type ApiQuote,
   type ApiService,
@@ -83,7 +89,8 @@ export default function App() {
   const [servicesLoading, setServicesLoading] = useState(true);
   const [servicesError, setServicesError] = useState<string | null>(null);
 
-  // Live API: Public Demos
+  // Live API: Public Demos & Categories
+  const [publicDemoCategories, setPublicDemoCategories] = useState<ApiDemoCategory[]>([]);
   const [publicDemos, setPublicDemos] = useState<ApiDemo[]>([]);
   const [demosLoading, setDemosLoading] = useState(true);
   const [demosError, setDemosError] = useState<string | null>(null);
@@ -98,6 +105,10 @@ export default function App() {
   const [adminServices, setAdminServices] = useState<ApiService[]>([]);
   const [adminServicesLoading, setAdminServicesLoading] = useState(false);
   const [adminServicesError, setAdminServicesError] = useState<string | null>(null);
+
+  const [adminDemoCategories, setAdminDemoCategories] = useState<ApiDemoCategory[]>([]);
+  const [adminDemoCategoriesLoading, setAdminDemoCategoriesLoading] = useState(false);
+  const [adminDemoCategoriesError, setAdminDemoCategoriesError] = useState<string | null>(null);
 
   const [adminDemos, setAdminDemos] = useState<ApiDemo[]>([]);
   const [adminDemosLoading, setAdminDemosLoading] = useState(false);
@@ -131,10 +142,12 @@ export default function App() {
       setAuthUser(null);
       setIsAdmin(false);
       setAdminServices([]);
+      setAdminDemoCategories([]);
       setAdminDemos([]);
       setAdminQuotes([]);
       setMyQuotes([]);
       setAdminServicesError(null);
+      setAdminDemoCategoriesError(null);
       setAdminDemosError(null);
       setAdminQuotesError(null);
       setMyQuotesError(null);
@@ -185,19 +198,28 @@ export default function App() {
     void loadPublicServices();
   }, [loadPublicServices]);
 
-  // Fetch public Demolar from live API
+  // Fetch public Demolar & Demo Kategorileri from live API
   const loadPublicDemos = useCallback(async () => {
     setDemosLoading(true);
     setDemosError(null);
     try {
-      const list = await fetchPublicDemos();
-      setPublicDemos(list);
-    } catch (err) {
-      setDemosError(
-        err instanceof Error
-          ? err.message
-          : 'Demolar sunucudan alınamadı.'
-      );
+      const [categoriesRes, demosRes] = await Promise.allSettled([
+        fetchPublicDemoCategories(),
+        fetchPublicDemos(),
+      ]);
+
+      if (categoriesRes.status === 'fulfilled') {
+        setPublicDemoCategories(categoriesRes.value);
+      }
+
+      if (demosRes.status === 'fulfilled') {
+        setPublicDemos(demosRes.value);
+      } else {
+        const err = demosRes.reason;
+        setDemosError(
+          err instanceof Error ? err.message : 'Demolar sunucudan alınamadı.'
+        );
+      }
     } finally {
       setDemosLoading(false);
     }
@@ -347,6 +369,33 @@ export default function App() {
     [clearPanelSession]
   );
 
+  const loadAdminDemoCategories = useCallback(
+    async (token: string): Promise<'ok' | 'forbidden' | 'unauthorized' | 'error'> => {
+      setAdminDemoCategoriesLoading(true);
+      setAdminDemoCategoriesError(null);
+      try {
+        const list = await fetchAdminDemoCategories(token);
+        setAdminDemoCategories(list);
+        return 'ok';
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          clearPanelSession(true);
+          return 'unauthorized';
+        }
+        if (err instanceof ApiError && err.status === 403) {
+          return 'forbidden';
+        }
+        setAdminDemoCategoriesError(
+          err instanceof Error ? err.message : 'Demo kategorileri yüklenemedi.'
+        );
+        return 'error';
+      } finally {
+        setAdminDemoCategoriesLoading(false);
+      }
+    },
+    [clearPanelSession]
+  );
+
   const loadAdminDemos = useCallback(
     async (token: string): Promise<'ok' | 'forbidden' | 'unauthorized' | 'error'> => {
       setAdminDemosLoading(true);
@@ -386,8 +435,9 @@ export default function App() {
         return;
       }
 
-      const [srvStatus, demoStatus, quoteStatus] = await Promise.all([
+      const [srvStatus, catStatus, demoStatus, quoteStatus] = await Promise.all([
         loadAdminServices(jwtToken),
+        loadAdminDemoCategories(jwtToken),
         loadAdminDemos(jwtToken),
         loadAdminQuotes(jwtToken),
       ]);
@@ -395,6 +445,7 @@ export default function App() {
       if (cancelled) return;
       if (
         srvStatus === 'unauthorized' ||
+        catStatus === 'unauthorized' ||
         demoStatus === 'unauthorized' ||
         quoteStatus === 'unauthorized'
       ) {
@@ -403,11 +454,13 @@ export default function App() {
 
       if (
         srvStatus === 'forbidden' ||
+        catStatus === 'forbidden' ||
         demoStatus === 'forbidden' ||
         quoteStatus === 'forbidden'
       ) {
         setIsAdmin(false);
         setAdminServicesError(null);
+        setAdminDemoCategoriesError(null);
         setAdminDemosError(null);
         setAdminQuotesError(null);
         await loadMyQuotes(jwtToken);
@@ -425,6 +478,7 @@ export default function App() {
     jwtToken,
     authUser,
     loadAdminServices,
+    loadAdminDemoCategories,
     loadAdminDemos,
     loadAdminQuotes,
     loadMyQuotes,
@@ -496,6 +550,15 @@ export default function App() {
     window.history.pushState(null, '', '/');
     setPanelSlug(null);
   };
+
+  const navigateToPanel = () => {
+    window.history.pushState(null, '', '/panel');
+    setPanelSlug('panel');
+  };
+
+  const showHeaderAdminButton = Boolean(
+    jwtToken && authUser && !isExplicitCustomerRole(authUser.role)
+  );
 
   const handleAuthenticated = (result: ApiAuthResult) => {
     setJwtToken(result.token);
@@ -571,12 +634,75 @@ export default function App() {
     }
   };
 
+  // Admin Demo Category CRUD callbacks (Bearer JWT)
+  const handleCreateDemoCategory = async (payload: ApiDemoCategoryPayload) => {
+    if (!jwtToken) return;
+    try {
+      await createAdminDemoCategory(jwtToken, payload);
+      await Promise.all([loadAdminDemoCategories(jwtToken), loadPublicDemos()]);
+      pushToast('success', 'Yeni demo kategorisi eklendi.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearPanelSession(true);
+      } else {
+        pushToast('error', err instanceof Error ? err.message : 'Kategori eklenemedi.');
+      }
+      throw err;
+    }
+  };
+
+  const handleUpdateDemoCategory = async (id: number, payload: ApiDemoCategoryPayload) => {
+    if (!jwtToken) return;
+    try {
+      await updateAdminDemoCategory(jwtToken, id, payload);
+      await Promise.all([
+        loadAdminDemoCategories(jwtToken),
+        loadAdminDemos(jwtToken),
+        loadPublicDemos(),
+      ]);
+      pushToast('success', 'Demo kategorisi güncellendi.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearPanelSession(true);
+      } else {
+        pushToast('error', err instanceof Error ? err.message : 'Kategori güncellenemedi.');
+      }
+      throw err;
+    }
+  };
+
+  const handleDeleteDemoCategory = async (id: number) => {
+    if (!jwtToken) return;
+    try {
+      await deleteAdminDemoCategory(jwtToken, id);
+      setAdminDemoCategories((prev) => prev.filter((c) => c.id !== id));
+      await loadPublicDemos();
+      pushToast('info', 'Demo kategorisi silindi.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearPanelSession(true);
+      } else {
+        pushToast(
+          'error',
+          err instanceof Error
+            ? err.message
+            : 'Bağlı demolar bulunduğu için bu kategori silinemedi.'
+        );
+      }
+      throw err;
+    }
+  };
+
   // Admin Demo CRUD callbacks (Bearer JWT)
   const handleCreateDemo = async (payload: ApiDemoPayload) => {
     if (!jwtToken) return;
     try {
       await createAdminDemo(jwtToken, payload);
-      await Promise.all([loadAdminDemos(jwtToken), loadPublicDemos()]);
+      await Promise.all([
+        loadAdminDemos(jwtToken),
+        loadAdminDemoCategories(jwtToken),
+        loadPublicDemos(),
+      ]);
       pushToast('success', 'Yeni demo proje eklendi.');
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -592,7 +718,11 @@ export default function App() {
     if (!jwtToken) return;
     try {
       await updateAdminDemo(jwtToken, id, payload);
-      await Promise.all([loadAdminDemos(jwtToken), loadPublicDemos()]);
+      await Promise.all([
+        loadAdminDemos(jwtToken),
+        loadAdminDemoCategories(jwtToken),
+        loadPublicDemos(),
+      ]);
       pushToast('success', 'Demo proje güncellendi.');
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -609,7 +739,7 @@ export default function App() {
     try {
       await deleteAdminDemo(jwtToken, id);
       setAdminDemos((prev) => prev.filter((d) => d.id !== id));
-      await loadPublicDemos();
+      await Promise.all([loadAdminDemoCategories(jwtToken), loadPublicDemos()]);
       pushToast('info', 'Demo proje silindi.');
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -704,6 +834,9 @@ export default function App() {
           apiDemos={adminDemos}
           adminDemosLoading={adminDemosLoading}
           adminDemosError={adminDemosError}
+          apiDemoCategories={adminDemoCategories}
+          adminDemoCategoriesLoading={adminDemoCategoriesLoading}
+          adminDemoCategoriesError={adminDemoCategoriesError}
           apiQuotes={adminQuotes}
           adminQuotesLoading={adminQuotesLoading}
           adminQuotesError={adminQuotesError}
@@ -718,6 +851,12 @@ export default function App() {
           onCreateService={handleCreateService}
           onUpdateService={handleUpdateService}
           onDeleteService={handleDeleteService}
+          onRefreshAdminDemoCategories={async () => {
+            await loadAdminDemoCategories(jwtToken);
+          }}
+          onCreateDemoCategory={handleCreateDemoCategory}
+          onUpdateDemoCategory={handleUpdateDemoCategory}
+          onDeleteDemoCategory={handleDeleteDemoCategory}
           onRefreshAdminDemos={async () => {
             await loadAdminDemos(jwtToken);
           }}
@@ -765,6 +904,8 @@ export default function App() {
         brand={cmsState.brand}
         theme={theme}
         onToggleTheme={handleToggleTheme}
+        showAdminButton={showHeaderAdminButton}
+        onOpenAdminPanel={navigateToPanel}
       />
 
       <main className="flex-1">
@@ -775,12 +916,18 @@ export default function App() {
           onOpenDemo={handleOpenDemo}
         />
 
-        <ProjectShowcase
-          headers={cmsState.sectionHeaders}
-          categories={cmsState.categories}
-          projects={cmsState.projects}
-          onOpenDemo={handleOpenDemo}
-        />
+        <div id="projeler" className="scroll-mt-16">
+          <DemosShowcase
+            categories={publicDemoCategories}
+            demos={publicDemos}
+            loading={demosLoading}
+            error={demosError}
+            onRetry={() => {
+              void loadPublicDemos();
+            }}
+            onRequestQuoteForDemo={handleRequestQuoteForDemo}
+          />
+        </div>
 
         <ServicesProcess
           headers={cmsState.sectionHeaders}
@@ -791,17 +938,6 @@ export default function App() {
             void loadPublicServices();
           }}
           processSteps={cmsState.processSteps}
-          afterServices={
-            <DemosShowcase
-              demos={publicDemos}
-              loading={demosLoading}
-              error={demosError}
-              onRetry={() => {
-                void loadPublicDemos();
-              }}
-              onRequestQuoteForDemo={handleRequestQuoteForDemo}
-            />
-          }
         />
 
         <ContactSection

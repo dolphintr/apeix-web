@@ -40,11 +40,30 @@ export interface ApiServicePayload {
   isActive: boolean;
 }
 
+export interface ApiDemoCategory {
+  id: number;
+  name: string;
+  slug: string;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  _count?: {
+    demos: number;
+  };
+}
+
+export interface ApiDemoCategoryPayload {
+  name: string;
+  slug: string;
+  isActive: boolean;
+}
+
 export interface ApiDemo {
   id: number;
   title: string;
   slug: string;
-  category: string;
+  categoryId: number | null;
+  category: ApiDemoCategory | null;
   description: string;
   imageUrl: string;
   demoUrl: string;
@@ -57,7 +76,7 @@ export interface ApiDemo {
 export interface ApiDemoPayload {
   title: string;
   slug: string;
-  category: string;
+  categoryId: number;
   description: string;
   imageUrl: string;
   demoUrl: string;
@@ -199,6 +218,7 @@ function unwrapArray<T>(payload: unknown): T[] {
     if (Array.isArray(obj.services)) return obj.services as T[];
     if (Array.isArray(obj.quotes)) return obj.quotes as T[];
     if (Array.isArray(obj.demos)) return obj.demos as T[];
+    if (Array.isArray(obj.categories)) return obj.categories as T[];
   }
   return [];
 }
@@ -239,12 +259,53 @@ function parseFeaturesList(rawFeatures: unknown): string[] {
   return [];
 }
 
+function normalizeDemoCategory(raw: Record<string, unknown>): ApiDemoCategory {
+  const rawCount =
+    raw._count && typeof raw._count === 'object'
+      ? (raw._count as Record<string, unknown>)
+      : null;
+  const demoCount =
+    rawCount && rawCount.demos !== undefined && Number.isFinite(Number(rawCount.demos))
+      ? Number(rawCount.demos)
+      : undefined;
+
+  return {
+    id: Number(raw.id ?? 0),
+    name: String(raw.name ?? ''),
+    slug: String(raw.slug ?? ''),
+    isActive: raw.isActive === undefined ? true : Boolean(raw.isActive),
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : undefined,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
+    ...(demoCount !== undefined ? { _count: { demos: demoCount } } : {}),
+  };
+}
+
 function normalizeDemo(raw: Record<string, unknown>): ApiDemo {
+  let category: ApiDemoCategory | null = null;
+  if (raw.category && typeof raw.category === 'object') {
+    category = normalizeDemoCategory(raw.category as Record<string, unknown>);
+  } else if (typeof raw.category === 'string' && raw.category.trim()) {
+    category = {
+      id: Number(raw.categoryId ?? 0),
+      name: raw.category.trim(),
+      slug: slugifyTurkish(raw.category.trim()),
+      isActive: true,
+    };
+  }
+
+  const parsedCategoryId =
+    raw.categoryId !== undefined && raw.categoryId !== null && raw.categoryId !== ''
+      ? Number(raw.categoryId)
+      : category && category.id > 0
+      ? category.id
+      : null;
+
   return {
     id: Number(raw.id ?? 0),
     title: String(raw.title ?? ''),
     slug: String(raw.slug ?? ''),
-    category: String(raw.category ?? 'Genel'),
+    categoryId: Number.isFinite(parsedCategoryId) ? parsedCategoryId : null,
+    category,
     description: String(raw.description ?? ''),
     imageUrl: typeof raw.imageUrl === 'string' ? raw.imageUrl.trim() : '',
     demoUrl: typeof raw.demoUrl === 'string' ? raw.demoUrl.trim() : '',
@@ -520,12 +581,17 @@ export async function deleteAdminService(token: string, id: number): Promise<voi
   );
 }
 
-/* ── Public Demos Endpoints ── */
+/* ── Public Demo Categories & Demos Endpoints ── */
 
-export async function fetchPublicDemos(category?: string): Promise<ApiDemo[]> {
+export async function fetchPublicDemoCategories(): Promise<ApiDemoCategory[]> {
+  const res = await requestJson<unknown>('/api/demo-categories', { method: 'GET' });
+  return unwrapArray<Record<string, unknown>>(res).map(normalizeDemoCategory);
+}
+
+export async function fetchPublicDemos(categorySlug?: string): Promise<ApiDemo[]> {
   const query =
-    category && category !== 'Tümü'
-      ? `?category=${encodeURIComponent(category)}`
+    categorySlug && categorySlug !== 'all'
+      ? `?category=${encodeURIComponent(categorySlug)}`
       : '';
   const res = await requestJson<unknown>(`/api/demos${query}`, { method: 'GET' });
   return unwrapArray<Record<string, unknown>>(res).map(normalizeDemo);
@@ -539,6 +605,56 @@ export async function fetchPublicDemoBySlug(slug: string): Promise<ApiDemo> {
   const obj = (res && typeof res === 'object' ? res : {}) as Record<string, unknown>;
   const inner = (obj.data && typeof obj.data === 'object' ? obj.data : obj) as Record<string, unknown>;
   return normalizeDemo(inner);
+}
+
+/* ── Admin Demo Categories Endpoints (JWT Bearer) ── */
+
+export async function fetchAdminDemoCategories(token: string): Promise<ApiDemoCategory[]> {
+  const res = await requestJson<unknown>('/api/admin/demo-categories', { method: 'GET' }, token);
+  return unwrapArray<Record<string, unknown>>(res).map(normalizeDemoCategory);
+}
+
+export async function createAdminDemoCategory(
+  token: string,
+  payload: ApiDemoCategoryPayload
+): Promise<ApiDemoCategory> {
+  const res = await requestJson<unknown>(
+    '/api/admin/demo-categories',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    token
+  );
+  const obj = (res && typeof res === 'object' ? res : {}) as Record<string, unknown>;
+  const inner = (obj.data && typeof obj.data === 'object' ? obj.data : obj) as Record<string, unknown>;
+  return normalizeDemoCategory(inner);
+}
+
+export async function updateAdminDemoCategory(
+  token: string,
+  id: number,
+  payload: ApiDemoCategoryPayload
+): Promise<ApiDemoCategory> {
+  const res = await requestJson<unknown>(
+    `/api/admin/demo-categories/${encodeURIComponent(String(id))}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+    token
+  );
+  const obj = (res && typeof res === 'object' ? res : {}) as Record<string, unknown>;
+  const inner = (obj.data && typeof obj.data === 'object' ? obj.data : obj) as Record<string, unknown>;
+  return normalizeDemoCategory(inner);
+}
+
+export async function deleteAdminDemoCategory(token: string, id: number): Promise<void> {
+  await requestJson<unknown>(
+    `/api/admin/demo-categories/${encodeURIComponent(String(id))}`,
+    { method: 'DELETE' },
+    token
+  );
 }
 
 /* ── Admin Demos Endpoints (JWT Bearer) ── */
@@ -608,7 +724,10 @@ export async function createAdminDemo(
     '/api/admin/demos',
     {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        ...payload,
+        categoryId: Number(payload.categoryId),
+      }),
     },
     token
   );
@@ -626,7 +745,10 @@ export async function updateAdminDemo(
     `/api/admin/demos/${encodeURIComponent(String(id))}`,
     {
       method: 'PUT',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        ...payload,
+        categoryId: Number(payload.categoryId),
+      }),
     },
     token
   );

@@ -16,6 +16,7 @@ import {
   slugifyTurkish,
   uploadAdminDemoImage,
   type ApiDemo,
+  type ApiDemoCategory,
   type ApiDemoPayload,
 } from '../../services/apeixApi';
 
@@ -30,7 +31,7 @@ interface DemoFormState {
   id: number | null;
   title: string;
   slug: string;
-  category: string;
+  categoryId: string;
   description: string;
   demoUrl: string;
   imageUrl: string;
@@ -41,12 +42,14 @@ interface DemoFormState {
 interface AdminDemosTabProps {
   jwtToken: string;
   apiDemos: ApiDemo[];
+  categories: ApiDemoCategory[];
   loading: boolean;
   error: string | null;
   onRefresh: () => Promise<void>;
   onCreateDemo: (payload: ApiDemoPayload) => Promise<void>;
   onUpdateDemo: (id: number, payload: ApiDemoPayload) => Promise<void>;
   onDeleteDemo: (id: number) => Promise<void>;
+  onOpenCategories?: () => void;
   onUnauthorized: () => void;
   onToast: (type: 'success' | 'error' | 'info', text: string) => void;
 }
@@ -54,12 +57,14 @@ interface AdminDemosTabProps {
 export const AdminDemosTab: React.FC<AdminDemosTabProps> = ({
   jwtToken,
   apiDemos,
+  categories,
   loading,
   error,
   onRefresh,
   onCreateDemo,
   onUpdateDemo,
   onDeleteDemo,
+  onOpenCategories,
   onUnauthorized,
   onToast,
 }) => {
@@ -92,11 +97,12 @@ export const AdminDemosTab: React.FC<AdminDemosTabProps> = ({
 
   const openNewDemo = () => {
     resetUploadState();
+    const defaultCat = categories.find((c) => c.isActive !== false) || categories[0];
     setEditing({
       id: null,
       title: '',
       slug: '',
-      category: '',
+      categoryId: defaultCat ? String(defaultCat.id) : '',
       description: '',
       demoUrl: '',
       imageUrl: '',
@@ -107,11 +113,13 @@ export const AdminDemosTab: React.FC<AdminDemosTabProps> = ({
 
   const openEditDemo = (demo: ApiDemo) => {
     resetUploadState();
+    const initialCatId =
+      demo.categoryId ?? demo.category?.id ?? null;
     setEditing({
       id: demo.id,
       title: demo.title,
       slug: demo.slug,
-      category: demo.category,
+      categoryId: initialCatId !== null && initialCatId > 0 ? String(initialCatId) : '',
       description: demo.description,
       demoUrl: demo.demoUrl,
       imageUrl: demo.imageUrl,
@@ -173,8 +181,8 @@ export const AdminDemosTab: React.FC<AdminDemosTabProps> = ({
     if (!editing) return;
 
     const cleanTitle = editing.title.trim();
-    const cleanSlug = (editing.slug.trim() || slugifyTurkish(cleanTitle)).trim();
-    const cleanCategory = editing.category.trim();
+    const cleanSlug = slugifyTurkish(editing.slug.trim() || cleanTitle);
+    const numericCategoryId = Number(editing.categoryId);
     const cleanDescription = editing.description.trim();
     const cleanDemoUrl = editing.demoUrl.trim();
     let finalImageUrl = editing.imageUrl.trim();
@@ -187,8 +195,8 @@ export const AdminDemosTab: React.FC<AdminDemosTabProps> = ({
       onToast('error', 'Lütfen geçerli bir slug (URL kısa adı) girin.');
       return;
     }
-    if (!cleanCategory) {
-      onToast('error', 'Lütfen bir kategori girin.');
+    if (!Number.isFinite(numericCategoryId) || numericCategoryId <= 0) {
+      onToast('error', 'Lütfen listeden bir demo kategorisi seçin.');
       return;
     }
     if (cleanDemoUrl && !sanitizeExternalUrl(cleanDemoUrl)) {
@@ -218,7 +226,7 @@ export const AdminDemosTab: React.FC<AdminDemosTabProps> = ({
       const payload: ApiDemoPayload = {
         title: cleanTitle,
         slug: cleanSlug,
-        category: cleanCategory,
+        categoryId: numericCategoryId,
         description: cleanDescription,
         demoUrl: cleanDemoUrl,
         imageUrl: finalImageUrl,
@@ -327,7 +335,7 @@ export const AdminDemosTab: React.FC<AdminDemosTabProps> = ({
                     <div>
                       <div className="flex items-center flex-wrap gap-2 text-xs">
                         <span className="font-semibold text-orange-600 dark:text-orange-400">
-                          {demo.category}
+                          {demo.category?.name || 'Kategori Yok'}
                         </span>
                         <span className="font-mono text-[11px] text-slate-400">
                           /{demo.slug}
@@ -558,16 +566,42 @@ export const AdminDemosTab: React.FC<AdminDemosTabProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className={labelCls}>Kategori *</label>
-                  <input
-                    className={inputCls}
-                    value={editing.category}
-                    onChange={(e) =>
-                      setEditing((prev) =>
-                        prev ? { ...prev, category: e.target.value } : null
-                      )
-                    }
-                    placeholder="Örn: E-Ticaret, Kurumsal, Restoran"
-                  />
+                  {categories.length === 0 ? (
+                    <div className="p-2.5 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/30 text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2">
+                      <span>Önce bir demo kategorisi ekleyin.</span>
+                      {onOpenCategories && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            closeModal();
+                            onOpenCategories();
+                          }}
+                          className="font-semibold underline hover:no-underline cursor-pointer shrink-0"
+                        >
+                          Kategori Ekle
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <select
+                      className={inputCls}
+                      value={editing.categoryId}
+                      onChange={(e) =>
+                        setEditing((prev) =>
+                          prev ? { ...prev, categoryId: e.target.value } : null
+                        )
+                      }
+                      required
+                    >
+                      <option value="">Kategori seçin...</option>
+                      {categories.map((cat) => (
+                        <option key={cat.id} value={String(cat.id)}>
+                          {cat.name}
+                          {cat.isActive === false ? ' (Pasif)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
                 <div>
                   <label className={labelCls}>Canlı Demo Linki (demoUrl)</label>
